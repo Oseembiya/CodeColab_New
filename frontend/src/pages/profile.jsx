@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from "react";
 import {
   FaUser,
   FaEnvelope,
-  FaPencilAlt,
   FaSave,
   FaTimes,
   FaCamera,
@@ -17,10 +16,12 @@ import {
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { updateProfile } from "firebase/auth";
-import { useAuth } from "../contexts/AuthContext";
+import { Link } from "react-router-dom";
+import { useAuth } from "../contexts/Auth";
 import { db, storage } from "../services/firebase";
 import { toast } from "react-hot-toast";
-import axios from "axios";
+import { apiClient } from "../utils/api";
+import { useSession } from "../contexts/Session";
 import "../styles/pages/Profile.css";
 
 const Profile = () => {
@@ -39,8 +40,18 @@ const Profile = () => {
     profileImage: "",
     joinDate: "",
     projects: [],
-    sessions: [],
   });
+
+  // Recent sessions come from the sessions the user takes part in.
+  const { sessions: userSessions } = useSession();
+  const recentSessions = [...userSessions]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 5)
+    .map((session) => ({
+      id: session.id,
+      name: session.name || "Untitled Session",
+      date: new Date(session.createdAt).toLocaleDateString(),
+    }));
 
   // User metrics state
   const [metrics, setMetrics] = useState({
@@ -105,6 +116,9 @@ const Profile = () => {
       fetchUserProfile();
       fetchUserMetrics();
     }
+    // Load once per signed-in user. The fetch functions update state, which
+    // re-creates them; listing them would fetch in an endless loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
   // Check for unsaved changes
@@ -122,14 +136,7 @@ const Profile = () => {
   // Fetch user metrics from API
   const fetchUserMetrics = async () => {
     try {
-      // Get auth token
-      const token = await currentUser.getIdToken();
-
-      const response = await axios.get("http://localhost:3001/api/metrics", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const response = await apiClient.get("/api/metrics");
 
       if (response.data.status === "success") {
         setMetrics(response.data.data);
@@ -143,14 +150,7 @@ const Profile = () => {
   // Fetch real user data from Firestore
   const fetchUserProfile = async () => {
     try {
-      // Get both documents in parallel for faster loading
-      const userDocRef = doc(db, "users", currentUser.uid);
-      const activityDocRef = doc(db, "userActivities", currentUser.uid);
-      
-      const [userDoc, activityDoc] = await Promise.all([
-        getDoc(userDocRef),
-        getDoc(activityDocRef)
-      ]);
+      const userDoc = await getDoc(doc(db, "users", currentUser.uid));
 
       if (!userDoc.exists()) {
         toast.error("User profile not found");
@@ -158,7 +158,6 @@ const Profile = () => {
       }
 
       const userData = userDoc.data();
-      const activityData = activityDoc.exists() ? activityDoc.data() : {};
 
       // Format join date
       const joinDate = userData.joinDate
@@ -168,9 +167,6 @@ const Profile = () => {
             day: "numeric",
           })
         : "N/A";
-
-      // Create session data from activity history if available
-      const sessions = activityData.sessionHistory || [];
 
       const bio = userData.bio || "";
       
@@ -189,13 +185,6 @@ const Profile = () => {
         profileImage: userData.photoURL || currentUser.photoURL || "",
         joinDate,
         projects: [], // Would fetch from projects collection in a real app
-        sessions: sessions
-          .map((session, index) => ({
-            id: session.sessionId || index,
-            name: session.title || `Session #${index + 1}`,
-            date: new Date(session.timestamp).toLocaleDateString(),
-          }))
-          .slice(0, 5),
       });
 
       const formValues = {
@@ -373,29 +362,6 @@ const Profile = () => {
         await updateProfile(currentUser, {
           displayName: formData.name,
         });
-      }
-
-      // Update API with backend call
-      try {
-        const token = await currentUser.getIdToken();
-        await axios.post(
-          "http://localhost:3001/api/users/profile",
-          {
-            displayName: formData.name,
-            photoURL,
-            bio: formData.bio,
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-      } catch (apiError) {
-        console.error(
-          "API update failed, falling back to direct Firebase update",
-          apiError
-        );
       }
 
       // Update the user document in Firestore
@@ -576,7 +542,7 @@ const Profile = () => {
                   aria-label="User bio"
                 />
                 <div className="bio-char-count">
-                  {formData.bio.length}/50 characters
+                  {formData.bio.length}/100 characters
                 </div>
               </>
             ) : (
@@ -595,7 +561,9 @@ const Profile = () => {
               </div>
               <div className="metric-item">
                 <FaClock className="metric-icon" />
-                <div className="metric-value">{metrics.hoursSpent || 0}</div>
+                <div className="metric-value">
+                  {Math.round((metrics.hoursSpent || 0) * 10) / 10}
+                </div>
                 <div className="metric-label">Hours Spent</div>
               </div>
               <div className="metric-item">
@@ -640,9 +608,9 @@ const Profile = () => {
 
           <div className="profile-section">
             <h3>Recent Sessions</h3>
-            {profile.sessions && profile.sessions.length > 0 ? (
+            {recentSessions.length > 0 ? (
               <ul className="profile-list">
-                {profile.sessions.map((session) => (
+                {recentSessions.map((session) => (
                   <li key={session.id} className="profile-list-item">
                     <div className="item-name">{session.name}</div>
                     <div className="item-meta">{session.date}</div>
@@ -652,9 +620,9 @@ const Profile = () => {
             ) : (
               <div className="empty-list">
                 <p>No recent sessions</p>
-                <button className="create-new-button">
+                <Link to="/sessions" className="create-new-button">
                   <FaPlus /> Start New Session
-                </button>
+                </Link>
               </div>
             )}
           </div>

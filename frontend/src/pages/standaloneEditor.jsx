@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import Editor from "@monaco-editor/react";
+import { API_BASE_URL } from "../utils/api";
+import { LANGUAGES } from "../utils/languages";
 import {
   FaCode,
   FaPlay,
   FaSave,
   FaCog,
-  FaArrowLeft,
   FaExpand,
   FaCompress,
   FaCopy,
@@ -36,7 +37,6 @@ import "../styles/pages/Session.css";
 
 // Standalone Editor Component - No session management
 const StandaloneEditor = () => {
-  const navigate = useNavigate();
   const editorRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -100,15 +100,7 @@ const StandaloneEditor = () => {
     setOutput("Running code...");
 
     try {
-      // Use the appropriate API URL based on environment
-      const apiBaseUrl =
-        import.meta.env.MODE === "development"
-          ? import.meta.env.VITE_API_URL || "http://localhost:3001"
-          : import.meta.env.VITE_PRODUCTION_API_URL ||
-            "https://codecolab-852p.onrender.com";
-
-      const apiUrl = `${apiBaseUrl}/api/code/execute`;
-      console.log("Making request to:", apiUrl);
+      const apiUrl = `${API_BASE_URL}/api/code/execute`;
 
       const response = await fetch(apiUrl, {
         method: "POST",
@@ -151,11 +143,6 @@ const StandaloneEditor = () => {
   const handleSave = () => {
     // Simulate saving
     alert("Code saved successfully!");
-  };
-
-  // Handle back navigation
-  const handleBack = () => {
-    navigate("/");
   };
 
   // Handle fullscreen toggle
@@ -218,7 +205,7 @@ const StandaloneEditor = () => {
 
   const handlePaste = async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      await navigator.clipboard.readText();
       if (editorRef.current) {
         editorRef.current.trigger("keyboard", "paste", null);
       }
@@ -392,11 +379,11 @@ const StandaloneEditor = () => {
               <div className="language-selector">
                 <FaCode />
                 <select value={language} onChange={handleLanguageChange}>
-                  <option value="javascript">JavaScript</option>
-                  <option value="typescript">TypeScript</option>
-                  <option value="python">Python</option>
-                  <option value="java">Java</option>
-                  <option value="csharp">C#</option>
+                  {LANGUAGES.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <button

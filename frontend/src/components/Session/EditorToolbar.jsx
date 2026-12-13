@@ -1,4 +1,3 @@
-import React from "react";
 import {
   FaPlay,
   FaExpand,
@@ -9,6 +8,7 @@ import {
   FaVideoSlash,
 } from "react-icons/fa";
 import { BsFillBrushFill } from "react-icons/bs";
+import { LANGUAGES } from "../../utils/languages";
 
 const EditorToolbar = ({
   language,
@@ -31,11 +31,11 @@ const EditorToolbar = ({
       <div className="toolbar-left">
         <div className="language-selector">
           <select value={language} onChange={handleLanguageChange}>
-            <option value="javascript">JavaScript</option>
-            <option value="typescript">TypeScript</option>
-            <option value="python">Python</option>
-            <option value="java">Java</option>
-            <option value="csharp">C#</option>
+            {LANGUAGES.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
           </select>
         </div>
         <button

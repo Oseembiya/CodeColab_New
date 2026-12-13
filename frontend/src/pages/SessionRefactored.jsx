@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useSession } from "../contexts/SessionContext";
-import { useSocket } from "../contexts/SocketContext";
-import { useAuth } from "../contexts/AuthContext";
-import { useUserMetrics } from "../contexts/UserMetricsContext";
+import { useSession } from "../contexts/Session";
+import { useSocket } from "../contexts/Socket";
+import { useAuth } from "../contexts/Auth";
 import ParticipantsList from "../components/ParticipantsList";
 import {
   SessionHeader,
@@ -13,15 +12,73 @@ import {
   OutputPanel,
   ChallengeModal,
   ChallengeDetailsModal,
-  ConfirmCloseModal,
   SettingsPanel,
 } from "../components/Session";
+import ConfirmModal from "../components/ConfirmModal";
 import "../styles/pages/Session.css";
 import { toast } from "react-hot-toast";
-import VideoChat, {
+import { API_BASE_URL } from "../utils/api";
+import VideoChat from "../components/VideoChat";
+import {
   isVideoChatActive,
   setVideoChatActive,
-} from "../components/VideoChat";
+} from "../utils/videoChatState";
+
+// Pre-defined coding challenges (static data, so it lives outside the component)
+const predefinedChallenges = [
+  {
+    id: "1",
+    title: "Reverse a String",
+    description:
+      "Write a function that reverses a string without using the built-in reverse() method.\n\nExample:\nInput: 'hello'\nOutput: 'olleh'",
+    difficulty: "Easy",
+    starterCode: "function reverseString(str) {\n  // Your code here\n  \n}",
+  },
+  {
+    id: "2",
+    title: "Find the Missing Number",
+    description:
+      "Given an array containing n distinct numbers taken from 0, 1, 2, ..., n, find the one that is missing from the array.\n\nExample:\nInput: [3,0,1]\nOutput: 2",
+    difficulty: "Medium",
+    starterCode:
+      "function findMissingNumber(nums) {\n  // Your code here\n  \n}",
+  },
+  {
+    id: "3",
+    title: "Palindrome Check",
+    description:
+      "Write a function to check if a given string is a palindrome (reads the same forward and backward), ignoring case and non-alphanumeric characters.\n\nExample:\nInput: 'A man, a plan, a canal: Panama'\nOutput: true",
+    difficulty: "Easy",
+    starterCode: "function isPalindrome(str) {\n  // Your code here\n  \n}",
+  },
+  {
+    id: "4",
+    title: "Maximum Subarray Sum",
+    description:
+      "Find the contiguous subarray within an array of integers that has the largest sum.\n\nExample:\nInput: [-2,1,-3,4,-1,2,1,-5,4]\nOutput: 6 (subarray [4,-1,2,1])",
+    difficulty: "Hard",
+    starterCode: "function maxSubArray(nums) {\n  // Your code here\n  \n}",
+  },
+  {
+    id: "5",
+    title: "FizzBuzz",
+    description:
+      "Write a function that outputs an array from 1 to n where:\n- For multiples of 3, add 'Fizz' to the array\n- For multiples of 5, add 'Buzz' to the array\n- For multiples of both 3 and 5, add 'FizzBuzz'\n- Otherwise, add the number\n\nExample:\nInput: 15\nOutput: [1, 2, 'Fizz', 4, 'Buzz', 'Fizz', 7, 8, 'Fizz', 'Buzz', 11, 'Fizz', 13, 14, 'FizzBuzz']",
+    difficulty: "Easy",
+    starterCode: "function fizzBuzz(n) {\n  // Your code here\n  \n}",
+  },
+];
+
+const DEFAULT_CODE = "// Start coding here\n\n";
+
+// The local user as a participant entry, shown until the server's list arrives.
+const selfParticipant = (user) => ({
+  id: user?.uid || "local-user",
+  name: user?.displayName || "You",
+  isActive: true,
+  audioEnabled: true,
+  videoEnabled: true,
+});
 
 // Main Session Component
 const SessionRefactored = () => {
@@ -34,19 +91,24 @@ const SessionRefactored = () => {
     leaveSession,
     updateSessionCode,
     getSessionCode,
-    endSession,
+    exitCollaboration,
     isSessionOwner,
   } = useSession();
   const { socket, connected, authenticate } = useSocket();
-  const { incrementMetrics } = useUserMetrics();
 
   const editorRef = useRef(null);
   const fileInputRef = useRef(null);
   const isUnmountingRef = useRef(false);
-  const sessionInitializedRef = useRef(false);
+  const sessionInitializedRef = useRef(null); // session id already initialised
 
   const [code, setCode] = useState("// Start coding here\n\n");
   const [language, setLanguage] = useState("javascript");
+  // Latest language for socket listeners, which are registered once and would
+  // otherwise keep seeing the language from when they were registered.
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
   const [theme, setTheme] = useState("vs-dark");
   const [output, setOutput] = useState("");
   const [isRunning, setIsRunning] = useState(false);
@@ -61,8 +123,6 @@ const SessionRefactored = () => {
   const outputDragRef = useRef(null);
   const startDragYRef = useRef(null);
   const startHeightRef = useRef(null);
-  const [codeChangeTimeout, setCodeChangeTimeout] = useState(null);
-  const [previousLineCount, setPreviousLineCount] = useState(0);
 
   // Challenge feature
   const [showChallengeDetailsModal, setShowChallengeDetailsModal] =
@@ -70,12 +130,8 @@ const SessionRefactored = () => {
   const [challenges, setAvailableChallenges] = useState([]);
   const [showChallengeModal, setShowChallengeModal] = useState(false);
   const [currentChallenge, setCurrentChallenge] = useState(null);
-  const [challengeInput, setChallengeInput] = useState({
-    title: "",
-    description: "",
-    difficulty: "Easy",
-  });
   const [showConfirmCloseModal, setShowConfirmCloseModal] = useState(false);
+  const [showEndSessionModal, setShowEndSessionModal] = useState(false);
 
   // Video chat feature
   const [showVideoChat, setShowVideoChat] = useState(false);
@@ -88,328 +144,155 @@ const SessionRefactored = () => {
     }
   }, [sessionId]);
 
-  // Pre-defined coding challenges
-  const predefinedChallenges = [
-    {
-      id: "1",
-      title: "Reverse a String",
-      description:
-        "Write a function that reverses a string without using the built-in reverse() method.\n\nExample:\nInput: 'hello'\nOutput: 'olleh'",
-      difficulty: "Easy",
-      starterCode: "function reverseString(str) {\n  // Your code here\n  \n}",
-    },
-    {
-      id: "2",
-      title: "Find the Missing Number",
-      description:
-        "Given an array containing n distinct numbers taken from 0, 1, 2, ..., n, find the one that is missing from the array.\n\nExample:\nInput: [3,0,1]\nOutput: 2",
-      difficulty: "Medium",
-      starterCode:
-        "function findMissingNumber(nums) {\n  // Your code here\n  \n}",
-    },
-    {
-      id: "3",
-      title: "Palindrome Check",
-      description:
-        "Write a function to check if a given string is a palindrome (reads the same forward and backward), ignoring case and non-alphanumeric characters.\n\nExample:\nInput: 'A man, a plan, a canal: Panama'\nOutput: true",
-      difficulty: "Easy",
-      starterCode: "function isPalindrome(str) {\n  // Your code here\n  \n}",
-    },
-    {
-      id: "4",
-      title: "Maximum Subarray Sum",
-      description:
-        "Find the contiguous subarray within an array of integers that has the largest sum.\n\nExample:\nInput: [-2,1,-3,4,-1,2,1,-5,4]\nOutput: 6 (subarray [4,-1,2,1])",
-      difficulty: "Hard",
-      starterCode: "function maxSubArray(nums) {\n  // Your code here\n  \n}",
-    },
-    {
-      id: "5",
-      title: "FizzBuzz",
-      description:
-        "Write a function that outputs an array from 1 to n where:\n- For multiples of 3, add 'Fizz' to the array\n- For multiples of 5, add 'Buzz' to the array\n- For multiples of both 3 and 5, add 'FizzBuzz'\n- Otherwise, add the number\n\nExample:\nInput: 15\nOutput: [1, 2, 'Fizz', 4, 'Buzz', 'Fizz', 7, 8, 'Fizz', 'Buzz', 11, 'Fizz', 13, 14, 'FizzBuzz']",
-      difficulty: "Easy",
-      starterCode: "function fizzBuzz(n) {\n  // Your code here\n  \n}",
-    },
-  ];
 
-  // Initialize session
+  // The session id joined over REST. The socket room is joined only after
+  // that, because the server lets only participants (in the database) in.
+  const [joinedSessionId, setJoinedSessionId] = useState(null);
+
+  // 1) Join the session over REST and load its code, once per session id.
+  //    The effect may re-run when a context function changes identity; the
+  //    sessionInitializedRef guard makes those re-runs do nothing.
   useEffect(() => {
-    // Skip if unmounting
-    if (isUnmountingRef.current) return;
+    isUnmountingRef.current = false;
 
     const initSession = async () => {
-      if (!sessionId) return;
+      if (!sessionId || sessionInitializedRef.current === sessionId) return;
+      sessionInitializedRef.current = sessionId;
 
-      // If we've already initialized this specific session, don't do it again
-      if (sessionInitializedRef.current && currentSession?.id === sessionId) {
-        return;
-      }
-
-      // Mark as initialized for this session
-      sessionInitializedRef.current = true;
-
-      // Check if we already loaded code from localStorage challenge
+      // Challenge code may already have been loaded from localStorage
       const alreadyLoadedCode =
         sessionStorage.getItem(`code_loaded_${sessionId}`) === "true";
 
       if (sessionId === "new") {
-        // Standalone mode - NO session joining or creation
-        // Only set default code if not already loaded from challenge
+        // Standalone mode: no session to join
         if (!alreadyLoadedCode) {
-          setCode("// Start coding here\n\n");
+          setCode(DEFAULT_CODE);
           setLanguage("javascript");
         }
+        setParticipants([selfParticipant(currentUser)]);
+        return;
+      }
 
-        // Set participants to just the current user for UI purposes
-        setParticipants([
-          {
-            id: currentUser?.uid || "local-user",
-            name: currentUser?.displayName || "You",
-            isActive: true,
-            audioEnabled: true,
-            videoEnabled: true,
-          },
-        ]);
-      } else {
-        // Collaborative mode
-        try {
-          const sessionData = await joinSession(sessionId);
+      try {
+        const sessionData = await joinSession(sessionId);
+        // Code kept in this tab (e.g. before opening the whiteboard) is newer
+        // than the database copy, which is saved a couple of seconds late.
+        const existingCode = getSessionCode(sessionId);
 
-          // Check for code in SessionContext first
-          const existingCode = getSessionCode(sessionId);
+        if (alreadyLoadedCode) {
+          if (sessionData) setLanguage(sessionData.language || "javascript");
+        } else if (existingCode) {
+          setCode(existingCode.code);
+          setLanguage(existingCode.language || "javascript");
+        } else if (sessionData) {
+          setCode(sessionData.code || DEFAULT_CODE);
+          setLanguage(sessionData.language || "javascript");
+        }
 
-          // Only set code from session if we don't have a challenge code loaded
-          // and there's no existing code in the context
-          if (sessionData && !alreadyLoadedCode && !existingCode.code) {
-            console.log("Setting code from session data");
-            setCode(sessionData.code || "// Start coding here\n\n");
-            setLanguage(sessionData.language || "javascript");
-          } else if (existingCode.code && !alreadyLoadedCode) {
-            // Use code from context (preserved from previous switch)
-            console.log("Setting code from session context");
-            setCode(existingCode.code);
-            setLanguage(existingCode.language || "javascript");
-          } else if (sessionData) {
-            // Still set language even when using challenge code
-            setLanguage(sessionData.language || "javascript");
-          }
-
-          // Subscribe to code updates
-          if (socket) {
-            // Force at least the current user as participant
-            if (currentUser && participants.length === 0) {
-              setParticipants([
-                {
-                  id: currentUser.uid,
-                  name: currentUser.displayName || "You",
-                  isActive: true,
-                  audioEnabled: true,
-                  videoEnabled: true,
-                },
-              ]);
-            }
-
-            socket.emit("join-session", sessionId);
-
-            // Only listen for code updates if we don't have a challenge active
-            // or in special cases where we need to respect remote changes
-            socket.on("code-update", (data) => {
-              if (data.sessionId === sessionId) {
-                // Only update the code if we're not in the middle of a challenge
-                // or if the change is from a challenge-selected event
-                const canUpdateCode =
-                  !currentChallenge ||
-                  (data.fromChallenge &&
-                    data.challengeId === currentChallenge.id);
-
-                if (canUpdateCode) {
-                  setCode(data.content);
-                  // Also update code in session context
-                  updateSessionCode(sessionId, data.content, language);
-
-                  // If this is challenge code, also save it to localStorage
-                  if (data.fromChallenge && currentChallenge) {
-                    localStorage.setItem(
-                      `challenge_code_${sessionId}`,
-                      data.content
-                    );
-                  }
-                }
-              }
-            });
-
-            // Authenticate for advanced features
-            if (currentUser) {
-              authenticate({
-                sessionId,
-                user: {
-                  uid: currentUser.uid,
-                  displayName: currentUser.displayName || "Anonymous",
-                  email: currentUser.email,
-                  photoURL: currentUser.photoURL,
-                },
-              });
-            }
-
-            // Listen for participant updates
-            socket.on("users-update", (users) => {
-              if (Array.isArray(users) && users.length > 0) {
-                // Make sure current user is included
-                const currentUserExists = users.some(
-                  (u) => u.id === currentUser?.uid
-                );
-
-                // Create a more reliable participants list with proper media status
-                const updatedUsers = currentUserExists
-                  ? [...users]
-                  : [
-                      ...users,
-                      {
-                        id: currentUser.uid,
-                        name: currentUser.displayName || "You",
-                        isActive: true,
-                        audioEnabled: true,
-                        videoEnabled: true,
-                      },
-                    ];
-
-                // Store this comprehensive list directly
-                setParticipants(updatedUsers);
-              } else {
-                // Only add current user as fallback if we actually have one
-                if (currentUser) {
-                  const fallbackUser = {
-                    id: currentUser.uid,
-                    name: currentUser.displayName || "You",
-                    isActive: true,
-                    audioEnabled: true,
-                    videoEnabled: true,
-                  };
-                  setParticipants([fallbackUser]);
-                }
-              }
-            });
-
-            // Explicitly request the current users list
-            socket.emit("get-users", { sessionId });
-          }
-        } catch (error) {
-          console.error("Failed to join session:", error);
-          if (!isUnmountingRef.current) {
-            navigate("/session/new"); // Redirect to standalone mode on error
-          }
+        if (!isUnmountingRef.current) setJoinedSessionId(sessionId);
+      } catch (error) {
+        console.error("Failed to join session:", error);
+        sessionInitializedRef.current = null;
+        if (!isUnmountingRef.current) {
+          // e.g. 403 private session without its code, 410 session ended
+          toast.error(
+            error.response?.data?.message || "Could not join this session"
+          );
+          navigate("/sessions");
         }
       }
     };
 
-    // Only reset initialized flag when sessionId actually changes
-    if (sessionInitializedRef.current && sessionId !== currentSession?.id) {
-      sessionInitializedRef.current = false;
-    }
-
-    isUnmountingRef.current = false;
     initSession();
 
-    // Ensure participants list has at least the current user even if server doesn't send updates
-    const participantsTimer = setTimeout(() => {
-      if (
-        participants.length === 0 &&
-        currentUser &&
-        !isUnmountingRef.current
-      ) {
-        setParticipants([
-          {
-            id: currentUser.uid,
-            name: currentUser.displayName || "You",
-            isActive: true,
-            audioEnabled: true,
-            videoEnabled: true,
-          },
-        ]);
-      }
-    }, 3000);
-
-    // Cleanup when leaving the page
     return () => {
       isUnmountingRef.current = true;
-      clearTimeout(participantsTimer);
-
-      if (socket && connected && sessionId && sessionId !== "new") {
-        // Don't leave the session when switching between session and whiteboard
-        // This was causing participants to be lost when switching views
-        // Only clean up socket listeners related to this component
-        socket.off("code-update");
-        socket.off("users-update");
-      }
-
-      // Don't call leaveSession when just switching views
-      // Only call leaveSession if in collaborative mode and truly exiting
-      // if (sessionId && sessionId !== "new" && currentSession) {
-      //   leaveSession(false);
-      // }
     };
-  }, [
-    sessionId,
-    joinSession,
-    leaveSession,
-    socket,
-    navigate,
-    currentUser,
-    authenticate,
-    currentSession,
-    participants,
-    currentChallenge,
-    connected,
-    updateSessionCode,
-    getSessionCode,
-  ]);
+  }, [sessionId, currentUser, joinSession, getSessionCode, navigate]);
 
-  // Exit collaboration mode and switch to standalone mode
-  const handleExitCollaboration = () => {
-    const isOwner = isSessionOwner(sessionId);
-
-    // Check if the user is the session owner
-    if (isOwner && sessionId !== "new") {
-      console.log("Owner is exiting session, marking as ended");
-
-      // Try to end the session in the database even if the endpoint is missing
-      // This at least updates the local state in SessionContext
-      endSession(sessionId);
-
-      // If socket is connected, emit session-ended event
-      if (socket && connected) {
-        console.log("Emitting session-ended event");
-        socket.emit("session-ended", {
-          sessionId,
-          userId: currentUser?.uid,
-        });
-
-        // Also dispatch a DOM event for LiveSessions page to listen to
-        window.dispatchEvent(
-          new CustomEvent("session-ended", {
-            detail: { sessionId },
-          })
-        );
-      }
+  // 2) Join the session's socket room. Re-runs after a reconnect (connected
+  //    goes false -> true) because the server forgets rooms on disconnect.
+  useEffect(() => {
+    if (!socket || !connected || !currentUser) return;
+    if (!sessionId || sessionId === "new" || joinedSessionId !== sessionId) {
+      return;
     }
 
-    if (socket && connected) {
-      // Notify server that user is intentionally leaving the session
-      socket.emit("leave-session", {
-        sessionId,
-        userId: currentUser?.uid,
-      });
+    // Show at least ourselves until the server sends the real list.
+    setParticipants((prev) =>
+      prev.length ? prev : [selfParticipant(currentUser)]
+    );
+    authenticate({
+      sessionId,
+      user: {
+        displayName: currentUser.displayName || "Anonymous",
+        photoURL: currentUser.photoURL,
+      },
+    });
+  }, [socket, connected, currentUser, sessionId, joinedSessionId, authenticate]);
 
-      // Remove socket listeners
-      socket.off("code-update");
-      socket.off("users-update");
+  // 3) Live updates from the room. The handlers are named so the cleanup
+  //    removes exactly these listeners: socket.off("event") on its own would
+  //    also remove every other component's listener for that event.
+  useEffect(() => {
+    if (!socket || !sessionId || sessionId === "new") return;
+
+    const handleCodeUpdate = (data) => {
+      if (data.sessionId !== sessionId) return;
+
+      // During a challenge, only accept that challenge's starter code.
+      const canUpdateCode =
+        !currentChallenge ||
+        (data.fromChallenge && data.challengeId === currentChallenge.id);
+      if (!canUpdateCode) return;
+
+      setCode(data.content);
+      updateSessionCode(sessionId, data.content, languageRef.current);
+      if (data.fromChallenge && currentChallenge) {
+        localStorage.setItem(`challenge_code_${sessionId}`, data.content);
+      }
+    };
+
+    const handleUsersUpdate = (users) => {
+      const me = currentUser ? selfParticipant(currentUser) : null;
+      if (!Array.isArray(users) || users.length === 0) {
+        if (me) setParticipants([me]);
+        return;
+      }
+      const includesMe = !me || users.some((u) => u.id === me.id);
+      setParticipants(includesMe ? users : [...users, me]);
+    };
+
+    socket.on("code-update", handleCodeUpdate);
+    socket.on("users-update", handleUsersUpdate);
+    return () => {
+      socket.off("code-update", handleCodeUpdate);
+      socket.off("users-update", handleUsersUpdate);
+    };
+  }, [socket, sessionId, currentUser, currentChallenge, updateSessionCode]);
+
+  // "Exit Collaboration". For the owner this ends the session for everyone,
+  // so ask first; a participant just leaves (and keeps coding standalone).
+  const handleExitCollaboration = () => {
+    if (isSessionOwner(sessionId)) setShowEndSessionModal(true);
+    else leaveCollaboration();
+  };
+
+  const leaveCollaboration = async () => {
+    setShowEndSessionModal(false);
+    const { left, isOwner } = await exitCollaboration(sessionId);
+    if (!left) {
+      toast.error("Could not end the session. Please try again.");
+      return;
     }
 
     isUnmountingRef.current = true;
-    // Pass false to keep challenges in localStorage when exiting collaboration
-    leaveSession(false);
-    navigate("/session/new");
+    if (isOwner) {
+      toast.success("Session ended");
+      navigate("/sessions"); // where its card now shows "Completed"
+    } else {
+      navigate("/session/new");
+    }
   };
 
   // Handle editor mounting
@@ -417,12 +300,10 @@ const SessionRefactored = () => {
     editorRef.current = editor;
   };
 
-  // Handle code changes with metrics tracking
+  // Handle code changes. (Lines-of-code stats are counted by the server
+  // from the "code-change" events, so nothing to track here.)
   const handleCodeChange = (value) => {
     setCode(value);
-
-    // Count lines for metrics
-    const currentLineCount = value.split("\n").length;
 
     // If there's an active challenge, update the saved code
     if (currentChallenge) {
@@ -441,23 +322,6 @@ const SessionRefactored = () => {
         content: value,
       });
     }
-
-    // Track metrics: debounce to prevent excessive updates
-    if (codeChangeTimeout) {
-      clearTimeout(codeChangeTimeout);
-    }
-
-    setCodeChangeTimeout(
-      setTimeout(() => {
-        // If lines increased, update metrics
-        if (currentLineCount > previousLineCount) {
-          incrementMetrics({
-            linesOfCode: currentLineCount - previousLineCount,
-          });
-        }
-        setPreviousLineCount(currentLineCount);
-      }, 5000)
-    ); // 5 second debounce
   };
 
   // Handle language change
@@ -472,11 +336,7 @@ const SessionRefactored = () => {
 
     // Only notify others in collaborative mode
     if (socket && connected && sessionId !== "new") {
-      socket.emit("language-change", {
-        sessionId,
-        language: newLanguage,
-        senderId: "user-123",
-      });
+      socket.emit("language-change", { sessionId, language: newLanguage });
     }
   };
 
@@ -486,15 +346,7 @@ const SessionRefactored = () => {
     setOutput("Running code...");
 
     try {
-      // Use the appropriate API URL based on environment
-      const apiBaseUrl =
-        import.meta.env.MODE === "development"
-          ? import.meta.env.VITE_API_URL || "http://localhost:3001"
-          : import.meta.env.VITE_PRODUCTION_API_URL ||
-            "https://codecolab-852p.onrender.com";
-
-      // In production, we need the full URL, in development relative works with proxy
-      const apiUrl = `${apiBaseUrl}/api/code/execute`;
+      const apiUrl = `${API_BASE_URL}/api/code/execute`;
 
       const response = await fetch(apiUrl, {
         method: "POST",
@@ -779,14 +631,6 @@ const SessionRefactored = () => {
     setShowChallengeModal(true);
   };
 
-  const handleChallengeInputChange = (e) => {
-    const { name, value } = e.target;
-    setChallengeInput({
-      ...challengeInput,
-      [name]: value,
-    });
-  };
-
   const handleSelectChallenge = () => {
     if (!currentChallenge) return;
 
@@ -837,22 +681,11 @@ const SessionRefactored = () => {
   const confirmCloseChallenge = () => {
     if (!socket || !currentChallenge) return;
 
-    socket.emit("close-challenge", { sessionId, challenge: currentChallenge });
+    socket.emit("challenge-closed", { sessionId, challenge: currentChallenge });
     localStorage.removeItem(`challenge_${sessionId}`);
     setCurrentChallenge(null);
     setShowConfirmCloseModal(false);
     setShowChallengeDetailsModal(false);
-
-    // Add analytics event
-    incrementMetrics({
-      type: "challenge_closed",
-      userId: currentUser?.uid,
-      sessionId,
-      data: {
-        challengeId: currentChallenge.id,
-        challengeTitle: currentChallenge.title,
-      },
-    });
 
     toast.success("Challenge closed successfully");
   };
@@ -861,84 +694,80 @@ const SessionRefactored = () => {
     setShowConfirmCloseModal(false);
   };
 
-  // Listen for challenge events from other participants
+  // Listen for session-wide events from other participants.
+  // Handlers are named so that cleanup removes only *these* listeners:
+  // socket.off("event") with no handler would remove everyone's listeners.
   useEffect(() => {
-    if (socket && sessionId !== "new") {
-      // Listen for selected challenges
-      socket.on("challenge-selected", (data) => {
-        if (data.sessionId === sessionId) {
-          setCurrentChallenge(data.challenge);
+    if (!socket || sessionId === "new") return;
 
-          // If there's starter code, update the editor
-          if (data.challenge.starterCode) {
-            setCode(data.challenge.starterCode);
+    const handleChallengeSelected = (data) => {
+      if (data.sessionId !== sessionId) return;
+      setCurrentChallenge(data.challenge);
 
-            // Save both challenge and code to localStorage
-            localStorage.setItem(
-              `challenge_${sessionId}`,
-              JSON.stringify(data.challenge)
-            );
-            localStorage.setItem(
-              `challenge_code_${sessionId}`,
-              data.challenge.starterCode
-            );
-          }
-        }
-      });
+      // If there's starter code, update the editor
+      if (data.challenge.starterCode) {
+        setCode(data.challenge.starterCode);
 
-      // Listen for challenge closed
-      socket.on("challenge-closed", (data) => {
-        if (data.sessionId === sessionId) {
-          setCurrentChallenge(null);
-          localStorage.removeItem(`challenge_${sessionId}`);
-          localStorage.removeItem(`challenge_code_${sessionId}`);
-          sessionStorage.removeItem(`code_loaded_${sessionId}`);
-        }
-      });
+        // Save both challenge and code to localStorage
+        localStorage.setItem(
+          `challenge_${sessionId}`,
+          JSON.stringify(data.challenge)
+        );
+        localStorage.setItem(
+          `challenge_code_${sessionId}`,
+          data.challenge.starterCode
+        );
+      }
+    };
 
-      return () => {
-        socket.off("challenge-selected");
-        socket.off("challenge-closed");
-      };
-    }
-  }, [socket, sessionId]);
+    const handleChallengeClosed = (data) => {
+      if (data.sessionId !== sessionId) return;
+      setCurrentChallenge(null);
+      localStorage.removeItem(`challenge_${sessionId}`);
+      localStorage.removeItem(`challenge_code_${sessionId}`);
+      sessionStorage.removeItem(`code_loaded_${sessionId}`);
+    };
 
-  // Inside toggleVideoChat function
+    const handleLanguageChange = (data) => {
+      if (data.sessionId === sessionId && data.language) {
+        setLanguage(data.language);
+      }
+    };
+
+    // The owner ended the session: leave it and go back to the session list.
+    // (The owner handles their own exit in leaveCollaboration.)
+    const handleSessionEnded = (data) => {
+      if (data.sessionId !== sessionId) return;
+      if (data.endedBy === currentUser?.uid) return;
+      toast(data.message || "This session has ended");
+      isUnmountingRef.current = true;
+      leaveSession(false);
+      navigate("/sessions");
+    };
+
+    socket.on("challenge-selected", handleChallengeSelected);
+    socket.on("challenge-closed", handleChallengeClosed);
+    socket.on("language-change", handleLanguageChange);
+    socket.on("session-ended", handleSessionEnded);
+
+    return () => {
+      socket.off("challenge-selected", handleChallengeSelected);
+      socket.off("challenge-closed", handleChallengeClosed);
+      socket.off("language-change", handleLanguageChange);
+      socket.off("session-ended", handleSessionEnded);
+    };
+  }, [socket, sessionId, leaveSession, navigate, currentUser]);
+
   const toggleVideoChat = () => {
     const newState = !showVideoChat;
     setShowVideoChat(newState);
-
-    // Update localStorage
     if (newState) {
       setVideoChatActive(sessionId);
-
-      // Start tracking time spent in video call for metrics when activating
-      if (incrementMetrics) {
-        incrementMetrics({
-          type: "video_call_started",
-          data: {
-            sessionId,
-            timestamp: new Date().toISOString(),
-          },
-        });
-      }
     }
   };
 
-  // Handle closing video chat
   const handleCloseVideoChat = () => {
     setShowVideoChat(false);
-
-    // Track video call ended for metrics
-    if (incrementMetrics) {
-      incrementMetrics({
-        type: "video_call_ended",
-        data: {
-          sessionId,
-          timestamp: new Date().toISOString(),
-        },
-      });
-    }
   };
 
   return (
@@ -1020,7 +849,6 @@ const SessionRefactored = () => {
             {/* Code editor */}
             <div className={getEditorContainerClass()}>
               <CodeEditor
-                editorRef={editorRef}
                 language={language}
                 theme={theme}
                 code={code}
@@ -1083,9 +911,22 @@ const SessionRefactored = () => {
 
         {/* Confirm Close Challenge Modal */}
         {showConfirmCloseModal && (
-          <ConfirmCloseModal
-            cancelCloseChallenge={cancelCloseChallenge}
-            confirmCloseChallenge={confirmCloseChallenge}
+          <ConfirmModal
+            message="Are you sure you want to abandon this challenge? Your progress will be lost and all participants will no longer see this challenge."
+            confirmLabel="Yes, Abandon Challenge"
+            onConfirm={confirmCloseChallenge}
+            onCancel={cancelCloseChallenge}
+          />
+        )}
+
+        {/* Owner leaving = ending the session for everyone */}
+        {showEndSessionModal && (
+          <ConfirmModal
+            title="End Session"
+            message="You own this session. Leaving will end it for everyone: all participants will be sent back to Live Sessions and it will show as Completed."
+            confirmLabel="End Session"
+            onConfirm={leaveCollaboration}
+            onCancel={() => setShowEndSessionModal(false)}
           />
         )}
 

@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { useAuth } from "../contexts/AuthContext";
-import { useSocket } from "../contexts/SocketContext";
+import { useAuth } from "../contexts/Auth";
+import { useSocket } from "../contexts/Socket";
 import {
   FaCrown,
-  FaMicrophone,
   FaMicrophoneSlash,
-  FaVideo,
   FaVideoSlash,
   FaSync,
 } from "react-icons/fa";
@@ -193,6 +191,9 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
       </ul>
     </div>
   );
+
+  
 };
 
 export default ParticipantsList;
+

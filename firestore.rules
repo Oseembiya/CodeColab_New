@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Firestore security rules for CodeColab.
+//
+// The backend uses the Firebase Admin SDK, which ignores these rules, so they
+// only decide what a BROWSER can do with the (public) Firebase web config.
+// The browser only ever touches the signed-in user's own profile document;
+// everything else (sessions, userStats, platformMetrics) is backend-only.
+//
+// Deploy: firebase deploy --only firestore:rules   (see docs/DEVELOPMENT.md)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // The fields the browser may write on a profile (contexts/Auth.jsx,
+    // pages/profile.jsx). Stats are NOT here: they live in userStats/{uid}.
+    function profileFields() {
+      return ['displayName', 'email', 'photoURL', 'bio', 'joinDate', 'settings', 'updatedAt'];
+    }
+
+    function validProfile(data) {
+      return (!('displayName' in data) || data.displayName == null
+                || (data.displayName is string && data.displayName.size() <= 100))
+          && (!('bio' in data) || data.bio == null
+                || (data.bio is string && data.bio.size() <= 500));
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(profileFields())
+        && validProfile(request.resource.data);
+
+      // Only the CHANGED fields are checked, so older documents that still
+      // hold other fields (e.g. `metrics`) stay editable, while those other
+      // fields can never be changed from the browser.
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields())
+        && validProfile(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // Everything else is backend-only.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

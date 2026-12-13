@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-hot-toast";
 import {
   FaPlus,
   FaUsers,
@@ -10,22 +11,17 @@ import {
   FaList,
   FaSync,
   FaSearch,
-  FaUserPlus,
+  FaUserPlus, 
 } from "react-icons/fa";
-import { useSession } from "../contexts/SessionContext";
-import { useAuth } from "../contexts/AuthContext";
+import { useSession } from "../contexts/Session";
+import { LANGUAGES, languageLabel } from "../utils/languages";
+import { apiClient, publicApiClient } from "../utils/api";
 import "../styles/pages/LiveSessions.css";
 
 // Filter options for dropdowns
 const STATUS_OPTIONS = ["All Status", "Active", "Ended"];
-const LANGUAGE_OPTIONS = [
-  "All Languages",
-  "JavaScript",
-  "Python",
-  "Java",
-  "C#",
-  "C++",
-];
+// Language filter value: a language id (see utils/languages.js) or this.
+const ALL_LANGUAGES = "all";
 const TIME_OPTIONS = ["All Time", "Last Hour", "Today", "This Week"];
 const SESSION_TYPE_OPTIONS = [
   "All Sessions",
@@ -35,8 +31,11 @@ const SESSION_TYPE_OPTIONS = [
 ];
 
 // Session Card Component
-const SessionCard = ({ session, onJoin, onViewDetails }) => {
-  const formatTime = (date) => {
+const SessionCard = ({ session, onJoin }) => {
+  // createdAt arrives from the API as an ISO string, not a Date.
+  const formatTime = (value) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleString("en-US", {
       month: "numeric",
       day: "numeric",
@@ -47,13 +46,17 @@ const SessionCard = ({ session, onJoin, onViewDetails }) => {
     });
   };
 
-  // Check if session is private or ended
-  const isDisabled = session.status === "ended" || !session.isPublic;
-  // Get the appropriate button text based on session status and privacy
+  // Who sees which card:
+  //   Public sessions (active or ended) are listed for everyone.
+  //   Private sessions are only listed for their participants (isMine);
+  //   everyone else joins them with the code ("Join with Code").
+  // Ended sessions show "Completed" and cannot be joined.
+  const isLocked = !session.isPublic && !session.isMine;
+  const isDisabled = session.status === "ended" || isLocked;
   const buttonText =
     session.status === "ended"
       ? "Completed"
-      : !session.isPublic
+      : isLocked
       ? "Private Session"
       : "Join Session";
 
@@ -96,7 +99,7 @@ const SessionCard = ({ session, onJoin, onViewDetails }) => {
           <FaUsers /> {getParticipantCount()} Participated
         </div>
         <div className="detail-item language">
-          <code>{session.language}</code>
+          <code>{languageLabel(session.language)}</code>
         </div>
         <div className="detail-item visibility">
           {session.isPublic ? (
@@ -119,7 +122,7 @@ const SessionCard = ({ session, onJoin, onViewDetails }) => {
           title={
             session.status === "ended"
               ? "This session has ended"
-              : !session.isPublic
+              : isLocked
               ? "Private sessions require a code to join. Use 'Join with Code' button above."
               : "Join this session"
           }
@@ -187,7 +190,7 @@ const JoinPrivateSessionModal = ({ onClose, onJoin }) => {
 const CreateSessionModal = ({ onClose, onSubmit }) => {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [language, setLanguage] = useState("");
+  const [language, setLanguage] = useState("javascript");
   const [isPublic, setIsPublic] = useState(true);
   const [sessionCreated, setSessionCreated] = useState(false);
   const [sessionCode, setSessionCode] = useState("");
@@ -246,17 +249,18 @@ const CreateSessionModal = ({ onClose, onSubmit }) => {
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
                 >
-                  <option value="">JavaScript</option>
-                  <option value="python">Python</option>
-                  <option value="java">Java</option>
-                  <option value="csharp">C#</option>
-                  <option value="C++">C++</option>
+                  {LANGUAGES.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="form-group">
-                <label className="checkbox-labels">
+                <label className="checkbox-labels" htmlFor="isPublic">
                   <input
                     type="checkbox"
+                    id="isPublic"
                     checked={isPublic}
                     onChange={(e) => setIsPublic(e.target.checked)}
                   />
@@ -322,7 +326,6 @@ const CreateSessionModal = ({ onClose, onSubmit }) => {
 // Main LiveSessions Component
 const LiveSessions = () => {
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
   const {
     createSession,
     joinSession,
@@ -341,7 +344,7 @@ const LiveSessions = () => {
   // Filter states
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
-  const [languageFilter, setLanguageFilter] = useState("All Languages");
+  const [languageFilter, setLanguageFilter] = useState(ALL_LANGUAGES);
   const [timeFilter, setTimeFilter] = useState("All Time");
   const [sessionTypeFilter, setSessionTypeFilter] = useState("All Sessions");
 
@@ -385,47 +388,13 @@ const LiveSessions = () => {
     }
   }, [userSessions, allSessions, userSessionsLoading, allSessionsLoading]);
 
-  // When the component mounts, refresh the sessions list
+  // Load fresh lists when the page opens. Later changes arrive live: the
+  // Session context listens for "session-status-changed" from the server.
   useEffect(() => {
-    // Refresh sessions list when the component mounts
     handleRefresh();
-
-    // Listen for session-ended events
-    const handleSessionEnded = (event) => {
-      const { sessionId } = event.detail;
-      console.log(`Session ended event received for session: ${sessionId}`);
-
-      // Update sessions in state immediately without a full refresh
-      setAllFilteredSessions((prevSessions) =>
-        prevSessions.map((session) =>
-          session.id === sessionId
-            ? { ...session, status: "ended", isActive: false }
-            : session
-        )
-      );
-
-      // Also update filtered sessions
-      setFilteredSessions((prevSessions) =>
-        prevSessions.map((session) =>
-          session.id === sessionId
-            ? { ...session, status: "ended", isActive: false }
-            : session
-        )
-      );
-
-      // Still refresh from server after a short delay to ensure we have latest data
-      setTimeout(() => {
-        handleRefresh();
-      }, 2000);
-    };
-
-    // Add event listener
-    window.addEventListener("session-ended", handleSessionEnded);
-
-    // Clean up
-    return () => {
-      window.removeEventListener("session-ended", handleSessionEnded);
-    };
+    // Run once on mount. handleRefresh loads data into context state, which
+    // re-creates handleRefresh; listing it would refresh in an endless loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Apply filters when any filter changes
@@ -452,11 +421,10 @@ const LiveSessions = () => {
       filtered = filtered.filter((session) => session.status === status);
     }
 
-    // Apply language filter
-    if (languageFilter !== "All Languages") {
-      const language = languageFilter.toLowerCase();
+    // Apply language filter (the server stores normalised ids, e.g. "cpp")
+    if (languageFilter !== ALL_LANGUAGES) {
       filtered = filtered.filter(
-        (session) => session.language.toLowerCase() === language.toLowerCase()
+        (session) => session.language === languageFilter
       );
     }
 
@@ -511,29 +479,21 @@ const LiveSessions = () => {
 
   // Handle joining a session
   const handleJoinSession = async (sessionId) => {
-    if (!currentUser) {
-      // Redirect to login if no user
-      navigate("/login", { state: { redirectTo: `/session/${sessionId}` } });
-      return;
-    }
-
     try {
       await joinSession(sessionId);
       navigate(`/session/${sessionId}`);
     } catch (error) {
       console.error("Failed to join session:", error);
-      // Could display an error message here
+      // e.g. 410: it ended since the list was loaded. Say so and refresh.
+      toast.error(
+        error.response?.data?.message || "Could not join this session"
+      );
+      handleRefresh();
     }
   };
 
   // Handle creating a new session
   const handleCreateSession = async (sessionData) => {
-    if (!currentUser) {
-      // Redirect to login if no user
-      navigate("/login", { state: { redirectTo: "/livesessions" } });
-      return;
-    }
-
     const { onSessionCreated, ...sessionDataToSubmit } = sessionData;
 
     try {
@@ -546,32 +506,13 @@ const LiveSessions = () => {
 
       const sessionId = await createSession(sessionDataWithName);
 
-      // Get the session details including the code
-      const apiBaseUrl =
-        import.meta.env.MODE === "development"
-          ? import.meta.env.VITE_API_URL || "http://localhost:3001"
-          : import.meta.env.VITE_PRODUCTION_API_URL ||
-            "https://codecolab-852p.onrender.com";
-
-      const token = await currentUser.getIdToken();
-      const response = await fetch(`${apiBaseUrl}/api/sessions/${sessionId}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (response.ok) {
-        const sessionDetails = await response.json();
-        if (
-          sessionDetails.status === "success" &&
-          sessionDetails.data.sessionCode
-        ) {
-          // Call the callback with the session code and ID
-          if (onSessionCreated) {
-            onSessionCreated(sessionDetails.data.sessionCode, sessionId);
-            return; // Don't navigate yet - let the user see the code
-          }
-        }
+      // Get the session details including the join code
+      const { data: sessionDetails } = await apiClient.get(
+        `/api/sessions/${sessionId}`
+      );
+      if (sessionDetails.data?.sessionCode && onSessionCreated) {
+        onSessionCreated(sessionDetails.data.sessionCode, sessionId);
+        return; // Don't navigate yet - let the user see the code
       }
 
       // If we couldn't get the code or there's no callback, just navigate
@@ -587,57 +528,39 @@ const LiveSessions = () => {
   const handleJoinPrivateSession = async (sessionCode) => {
     setShowJoinModal(false);
 
-    if (!currentUser) {
-      // Redirect to login if no user
-      navigate("/login", { state: { redirectTo: `/session/${sessionCode}` } });
-      return;
-    }
-
     try {
       // First we need to resolve the session code to a session ID
       const sessionId = await resolveSessionCode(sessionCode);
       if (!sessionId) {
-        // Show error if code is invalid
-        alert("Invalid session code. Please check and try again.");
+        toast.error("Invalid session code. Please check and try again.");
         return;
       }
 
-      await joinSession(sessionId);
+      // The code is what grants access to a private session.
+      await joinSession(sessionId, sessionCode);
       navigate(`/session/${sessionId}`);
     } catch (error) {
       console.error("Failed to join private session:", error);
-      alert(
-        "Failed to join session. The code may be invalid or the session has ended."
+      toast.error(
+        error.response?.data?.message ||
+          "Failed to join session. The code may be invalid or the session has ended."
       );
     }
   };
 
-  // Function to resolve session code to session ID
+  // Resolve a 6-character join code to a session ID (null if unknown).
+  // The caller shows the "invalid code" message, so this one stays silent.
   const resolveSessionCode = async (code) => {
     try {
-      // Use the appropriate API URL based on environment
-      const apiBaseUrl =
-        import.meta.env.MODE === "development"
-          ? import.meta.env.VITE_API_URL || "http://localhost:3001"
-          : import.meta.env.VITE_PRODUCTION_API_URL ||
-            "https://codecolab-852p.onrender.com";
-
-      // Make the API call to resolve the code
-      const response = await fetch(`${apiBaseUrl}/api/sessions/code/${code}`);
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          alert("Invalid session code. Please check and try again.");
-        }
+      const { data } = await publicApiClient.get(
+        `/api/sessions/code/${encodeURIComponent(code)}`
+      );
+      return data.data?.sessionId || null;
+    } catch (error) {
+      if (error.response?.status === 404 || error.response?.status === 400) {
         return null;
       }
-
-      const data = await response.json();
-      return data.status === "success" ? data.data.sessionId : null;
-    } catch (error) {
-      console.error("Error resolving session code:", error);
-      alert("Connection error. Please try again.");
-      return null;
+      throw error; // network/server error: let the caller report it
     }
   };
 
@@ -712,9 +635,10 @@ const LiveSessions = () => {
             onChange={(e) => setLanguageFilter(e.target.value)}
             className="filter-select"
           >
-            {LANGUAGE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
+            <option value={ALL_LANGUAGES}>All Languages</option>
+            {LANGUAGES.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
               </option>
             ))}
           </select>
@@ -753,7 +677,7 @@ const LiveSessions = () => {
             onClick={() => {
               setSearchQuery("");
               setStatusFilter("All Status");
-              setLanguageFilter("All Languages");
+              setLanguageFilter(ALL_LANGUAGES);
               setTimeFilter("All Time");
               setSessionTypeFilter("All Sessions");
             }}

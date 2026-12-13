@@ -10,7 +10,7 @@ import {
   FaEye,
   FaEyeSlash,
 } from "react-icons/fa";
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/Auth";
 import "../styles/pages/Auth.css";
 
 const Auth = () => {
@@ -30,7 +30,7 @@ const Auth = () => {
   // Clear messages when component mounts
   useEffect(() => {
     clearMessages();
-  }, []);
+  }, [clearMessages]);
 
   // Login form state
   const [loginData, setLoginData] = useState({
@@ -67,7 +67,6 @@ const Auth = () => {
     if (!loginData.email || !loginData.password) {
       return;
     }
-
     await login(loginData.email, loginData.password);
     navigate("/dashboard");
   };
@@ -103,13 +102,17 @@ const Auth = () => {
 
   // Handle social authentication
   const handleSocialAuth = async (provider) => {
-    if (provider === "Google") {
-      await loginWithGoogle();
-    } else if (provider === "GitHub") {
-      await loginWithGithub();
+    try {
+      if (provider === "Google") {
+        await loginWithGoogle();
+      } else if (provider === "GitHub") {
+        await loginWithGithub();
+      }
+      navigate("/dashboard");
+    } catch {
+      // The auth context has already set a user-facing error message;
+      // stay on the login page so the user can see it.
     }
-
-    navigate("/dashboard");
   };
 
   return (
@@ -214,6 +217,7 @@ const Auth = () => {
                   type="text"
                   id="registerName"
                   name="name"
+                  maxLength={50}
                   value={registerData.name}
                   onChange={handleFormChange(setRegisterData)}
                   placeholder="Kevin Collide"
@@ -253,7 +257,6 @@ const Auth = () => {
                   required
                   autoComplete="new-password"
                   maxLength={12}
-                  aria-hidden="true"
                 />
                 <button
                   type="button"
@@ -323,7 +326,7 @@ const Auth = () => {
               </button>
             </form>
           )}
-
+          {/* Social Auth Section */}
           <div className="social-auth">
             <p>Or</p>
             <div className="social-buttons">
@@ -344,11 +347,11 @@ const Auth = () => {
             </div>
           </div>
         </div>
-
+        {/* Demo Access Section */}
         <div className="demo-section-separator">
           <div className="demo-access">
             <Link to="/demo" className="demo-access-button">
-              Try Demo (No Login Required)
+              Try Demo
             </Link>
           </div>
         </div>

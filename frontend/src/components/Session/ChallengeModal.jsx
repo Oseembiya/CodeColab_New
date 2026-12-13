@@ -1,4 +1,3 @@
-import React from "react";
 import { FaPuzzlePiece } from "react-icons/fa";
 
 const ChallengeModal = ({

@@ -1,18 +1,13 @@
-import { createContext, useContext, useState, useEffect } from "react";
-import { v4 as uuidv4 } from "uuid";
-import { useAuth } from "./AuthContext";
-import { useUserMetrics } from "./UserMetricsContext";
-import { useSocket } from "./SocketContext";
-import axios from "axios";
-
-// Define base API URL - use environment variable based on mode
-const baseUrl =
-  import.meta.env.MODE === "development"
-    ? import.meta.env.VITE_API_URL || "http://localhost:3001"
-    : import.meta.env.VITE_PRODUCTION_API_URL || "";
-
-// Use relative API URL with proxy instead of full URL
-// const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  useEffect,
+} from "react";
+import { useAuth } from "./Auth";
+import { useSocket } from "./Socket";
+import { apiClient, publicApiClient } from "../utils/api";
 
 const SessionContext = createContext();
 
@@ -26,41 +21,60 @@ export const useSession = () => {
 
 export const SessionProvider = ({ children }) => {
   const [sessions, setSessions] = useState([]); // User's personal sessions
-  const [publicSessions, setPublicSessions] = useState([]); // All sessions (was public only)
+  const [publicSessions, setPublicSessions] = useState([]); // Public sessions, active and ended
   const [currentSession, setCurrentSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [publicSessionsLoading, setPublicSessionsLoading] = useState(true);
   // Add session code state to store code content between view switches
   const [sessionCodeState, setSessionCodeState] = useState({});
   const { currentUser } = useAuth();
-  const metrics = useUserMetrics();
   const { socket } = useSocket();
 
-  // Update session code in state when it changes
-  const updateSessionCode = (sessionId, code, language = "javascript") => {
-    if (!sessionId || sessionId === "new") return;
+  // Keep a session's code in memory (survives switching to the whiteboard).
+  // useCallback: it only uses the state setter, so it never needs to change,
+  // which lets socket listeners depend on it without re-subscribing.
+  const updateSessionCode = useCallback(
+    (sessionId, code, language = "javascript") => {
+      if (!sessionId || sessionId === "new") return;
 
-    setSessionCodeState((prevState) => ({
-      ...prevState,
-      [sessionId]: {
-        code,
-        language,
-        lastUpdated: new Date(),
-      },
-    }));
-  };
+      setSessionCodeState((prevState) => ({
+        ...prevState,
+        [sessionId]: {
+          code,
+          language,
+          lastUpdated: new Date(),
+        },
+      }));
+    },
+    []
+  );
 
-  // Get current code for a session
-  const getSessionCode = (sessionId) => {
-    if (!sessionId || !sessionCodeState[sessionId]) {
-      return {
-        code: "// Start coding here\n\n",
-        language: "javascript",
-      };
-    }
+  // Code kept from earlier in this tab, or null if there is none. Returning
+  // null (not a placeholder) lets callers fall back to the code saved in the
+  // database.
+  const getSessionCode = (sessionId) =>
+    (sessionId && sessionCodeState[sessionId]) || null;
 
-    return sessionCodeState[sessionId];
-  };
+  // Show a session as ended in both lists (so its card says "Completed").
+  const markSessionEnded = useCallback((sessionId) => {
+    const markEnded = (list) =>
+      list.map((s) =>
+        s.id === sessionId ? { ...s, status: "ended" } : s
+      );
+    setSessions(markEnded);
+    setPublicSessions(markEnded);
+  }, []);
+
+  // Live card updates: the server announces ended sessions (public ones to
+  // everyone, private ones only to their participants).
+  useEffect(() => {
+    if (!socket) return;
+    const handleStatusChanged = ({ sessionId, status }) => {
+      if (status === "ended") markSessionEnded(sessionId);
+    };
+    socket.on("session-status-changed", handleStatusChanged);
+    return () => socket.off("session-status-changed", handleStatusChanged);
+  }, [socket, markSessionEnded]);
 
   // Fetch user's sessions
   useEffect(() => {
@@ -73,13 +87,7 @@ export const SessionProvider = ({ children }) => {
 
       try {
         setLoading(true);
-        const token = await currentUser.getIdToken();
-        const apiUrl = `${baseUrl}/api/sessions`.replace(/\/\/api/, "/api");
-        const response = await axios.get(apiUrl, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const response = await apiClient.get("/api/sessions");
 
         if (response.data.status === "success") {
           setSessions(response.data.data);
@@ -94,15 +102,12 @@ export const SessionProvider = ({ children }) => {
     fetchSessions();
   }, [currentUser]);
 
-  // Fetch all sessions (previously only public sessions)
+  // Fetch public sessions for the Live Sessions page (private ones are joined by code)
   useEffect(() => {
     const fetchAllSessions = async () => {
       try {
         setPublicSessionsLoading(true);
-        // Always use the absolute URL to avoid requesting from the frontend domain
-        // Make sure baseUrl is included even when the path starts with "/"
-        const apiUrl = `${baseUrl}/api/sessions/all`.replace(/\/\/api/, "/api");
-        const response = await axios.get(apiUrl);
+        const response = await publicApiClient.get("/api/sessions/public");
 
         if (response.data.status === "success") {
           setPublicSessions(response.data.data);
@@ -139,23 +144,13 @@ export const SessionProvider = ({ children }) => {
     }
 
     try {
-      const token = await currentUser.getIdToken();
-      const apiUrl = `${baseUrl}/api/sessions`.replace(/\/\/api/, "/api");
-      const response = await axios.post(
-        apiUrl,
-        {
-          title: sessionData.title,
-          language: sessionData.language,
-          description: sessionData.description,
-          isPublic: sessionData.isPublic,
-          status: sessionData.status || "active",
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const response = await apiClient.post("/api/sessions", {
+        title: sessionData.title,
+        language: sessionData.language,
+        description: sessionData.description,
+        isPublic: sessionData.isPublic,
+        status: sessionData.status || "active",
+      });
 
       if (response.data.status === "success") {
         // Add the new session to the sessions list
@@ -167,11 +162,6 @@ export const SessionProvider = ({ children }) => {
           response.data.data,
         ]);
 
-        // Update metrics - increment totalSessions
-        if (metrics && metrics.incrementMetrics) {
-          metrics.incrementMetrics({ totalSessions: 1 });
-        }
-
         return response.data.data.id;
       }
     } catch (error) {
@@ -180,8 +170,9 @@ export const SessionProvider = ({ children }) => {
     }
   };
 
-  // Join an existing session
-  const joinSession = async (sessionId) => {
+  // Join an existing session. `code` is only needed to join a private
+  // session you are not in yet.
+  const joinSession = async (sessionId, code) => {
     // If sessionId is 'new', this is standalone mode - we don't create or join any session
     if (sessionId === "new") {
       // We don't need to create or track a standalone session
@@ -194,53 +185,19 @@ export const SessionProvider = ({ children }) => {
     }
 
     try {
-      const token = await currentUser.getIdToken();
-      const apiUrl = `${baseUrl}/api/sessions/${sessionId}/join`.replace(
-        /\/\/api/,
-        "/api"
-      );
-      const response = await axios.post(
-        apiUrl,
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+      const response = await apiClient.post(
+        `/api/sessions/${sessionId}/join`,
+        code ? { code } : {}
       );
 
       if (response.data.status === "success") {
         // Set current session
         setCurrentSession(response.data.data);
 
-        // Add session to user's sessions if not already there
-        const sessionExists = sessions.some(
-          (session) => session.id === sessionId
-        );
-
-        if (!sessionExists) {
+        // Add session to user's sessions if not already there.
+        // (The server counts the "collaborations" stat when someone joins.)
+        if (!sessions.some((session) => session.id === sessionId)) {
           setSessions((prevSessions) => [...prevSessions, response.data.data]);
-
-          // Increment collaborations metric when joining any shared session that's not your own
-          // This is more reliable than checking participants array which might not be populated yet
-          if (
-            response.data.data &&
-            response.data.data.createdBy !== currentUser.uid &&
-            metrics &&
-            metrics.incrementMetrics
-          ) {
-            metrics.incrementMetrics({ collaborations: 1 });
-
-            // Notify session owner about the collaboration via socket
-            if (socket && response.data.data.createdBy) {
-              socket.emit("collaboration-joined", {
-                sessionId,
-                ownerId: response.data.data.createdBy,
-                collaboratorId: currentUser.uid,
-                collaboratorName: currentUser.displayName || "Anonymous",
-              });
-            }
-          }
         }
 
         return response.data.data;
@@ -277,13 +234,7 @@ export const SessionProvider = ({ children }) => {
 
     setLoading(true);
     try {
-      const token = await currentUser.getIdToken();
-      const apiUrl = `${baseUrl}/api/sessions`.replace(/\/\/api/, "/api");
-      const response = await axios.get(apiUrl, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const response = await apiClient.get("/api/sessions");
 
       if (response.data.status === "success") {
         setSessions(response.data.data);
@@ -299,8 +250,7 @@ export const SessionProvider = ({ children }) => {
   const refreshAllSessions = async () => {
     setPublicSessionsLoading(true);
     try {
-      const apiUrl = `${baseUrl}/api/sessions/all`.replace(/\/\/api/, "/api");
-      const response = await axios.get(apiUrl);
+      const response = await publicApiClient.get("/api/sessions/public");
 
       if (response.data.status === "success") {
         setPublicSessions(response.data.data);
@@ -321,9 +271,12 @@ export const SessionProvider = ({ children }) => {
   const isSessionOwner = (sessionId) => {
     if (!currentUser || !sessionId || sessionId === "new") return false;
 
-    // Find the session in our sessions list
-    const session = sessions.find((s) => s.id === sessionId);
-    return session && session.createdBy === currentUser.uid;
+    // The session we are in has the full data; otherwise use the list.
+    const session =
+      currentSession?.id === sessionId
+        ? currentSession
+        : sessions.find((s) => s.id === sessionId);
+    return session?.createdBy === currentUser.uid;
   };
 
   // End a session (mark as inactive)
@@ -331,36 +284,13 @@ export const SessionProvider = ({ children }) => {
     if (!currentUser || !sessionId || sessionId === "new") return false;
 
     try {
-      const token = await currentUser.getIdToken();
-      const apiUrl = `${baseUrl}/api/sessions/${sessionId}/end`.replace(
-        /\/\/api/,
-        "/api"
-      );
-
-      const response = await axios.post(
-        apiUrl,
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+      const response = await apiClient.post(
+        `/api/sessions/${sessionId}/end`,
+        {}
       );
 
       if (response.data.status === "success") {
-        // Update local session data
-        setSessions((prevSessions) =>
-          prevSessions.map((s) =>
-            s.id === sessionId ? { ...s, status: "ended", isActive: false } : s
-          )
-        );
-
-        setPublicSessions((prevSessions) =>
-          prevSessions.map((s) =>
-            s.id === sessionId ? { ...s, status: "ended", isActive: false } : s
-          )
-        );
-
+        markSessionEnded(sessionId);
         return true;
       }
       return false;
@@ -370,9 +300,25 @@ export const SessionProvider = ({ children }) => {
     }
   };
 
+  // "Exit Collaboration" (editor and whiteboard). The owner ends the session
+  // for everyone first; if that fails nothing else happens, so the owner can
+  // try again. Returns { left, isOwner } so the page knows where to go.
+  const exitCollaboration = async (sessionId) => {
+    const isOwner = isSessionOwner(sessionId);
+    if (isOwner && !(await endSession(sessionId))) {
+      return { left: false, isOwner };
+    }
+
+    socket?.emit("leave-session", { sessionId });
+    // An ended session's challenge data is no longer needed; a participant
+    // who only steps out keeps theirs.
+    leaveSession(isOwner);
+    return { left: true, isOwner };
+  };
+
   const value = {
     sessions,
-    publicSessions, // Now contains all sessions, not just public ones
+    publicSessions, // public sessions (active and ended), for Live Sessions
     currentSession,
     loading,
     allSessionsLoading: publicSessionsLoading, // Renamed for clarity
@@ -384,6 +330,7 @@ export const SessionProvider = ({ children }) => {
     isStandaloneMode,
     isSessionOwner,
     endSession,
+    exitCollaboration,
     // Add the new code state functions
     updateSessionCode,
     getSessionCode,

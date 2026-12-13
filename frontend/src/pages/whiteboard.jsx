@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { fabric } from "fabric";
-import { useSession } from "../contexts/SessionContext";
-import { useSocket } from "../contexts/SocketContext";
-import { useAuth } from "../contexts/AuthContext";
+import { useSession } from "../contexts/Session";
+import { useSocket } from "../contexts/Socket";
+import { useAuth } from "../contexts/Auth";
+import { toast } from "react-hot-toast";
 import {
   FaPencilAlt,
   FaEraser,
@@ -18,10 +19,12 @@ import {
   FaExclamationTriangle,
   FaVideo,
 } from "react-icons/fa";
-import VideoChat, {
+import VideoChat from "../components/VideoChat";
+import ConfirmModal from "../components/ConfirmModal";
+import {
   isVideoChatActive,
   setVideoChatActive,
-} from "../components/VideoChat";
+} from "../utils/videoChatState";
 import "../styles/pages/Whiteboard.css";
 
 // Extend Fabric.js to better handle object IDs
@@ -39,12 +42,25 @@ const extendFabric = () => {
   })(fabric.Object.prototype.toObject);
 };
 
+// Patch once when this module loads. Calling it on every mount would wrap the
+// already-wrapped function again each time, stacking wrappers.
+extendFabric();
+
+// Unique id for a whiteboard object, prefixed with its creator.
+const generateId = (userId = "anonymous") =>
+  `${userId}-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
+
 const Whiteboard = () => {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const { joinSession, leaveSession, currentSession, getSessionCode } =
-    useSession();
+  const {
+    joinSession,
+    leaveSession,
+    currentSession,
+    isSessionOwner,
+    exitCollaboration,
+  } = useSession();
   const { socket, connected, authenticate, authenticatedRef } = useSocket();
 
   const canvasRef = useRef(null);
@@ -56,8 +72,8 @@ const Whiteboard = () => {
   const [activeTool, setActiveTool] = useState("pencil");
   const [activeColor, setActiveColor] = useState("#5c5fbb");
   const [brushWidth, setBrushWidth] = useState(3);
-  const [isDrawing, setIsDrawing] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showEndSessionModal, setShowEndSessionModal] = useState(false);
   const [users, setUsers] = useState([]);
   const [showVideoChat, setShowVideoChat] = useState(false);
 
@@ -67,14 +83,6 @@ const Whiteboard = () => {
       setShowVideoChat(isVideoChatActive(sessionId));
     }
   }, [sessionId]);
-
-  // Helper function to generate a unique ID with user identifier
-  const generateId = () => {
-    const userId = currentUser?.uid || "anonymous";
-    const timestamp = Date.now();
-    const random = Math.random().toString(36).substring(2, 10);
-    return `${userId}-${timestamp}-${random}`;
-  };
 
   // Colors palette
   const colors = [
@@ -86,11 +94,17 @@ const Whiteboard = () => {
     "#2196F3",
   ];
 
+  // Ask the server (or other participants) for the current board.
+  // useCallback: a new function only when socket/connection/session change.
+  const requestWhiteboardState = useCallback(() => {
+    if (!socket || !connected || sessionId === "new" || isUnmountingRef.current) {
+      return;
+    }
+    socket.emit("whiteboard-request-state", { sessionId });
+  }, [socket, connected, sessionId]);
+
   // Initialize canvas and fabric
   useEffect(() => {
-    // Extend Fabric.js functionality
-    extendFabric();
-
     // Check if canvas already initialized
     if (fabricCanvasRef.current) {
       return;
@@ -107,9 +121,8 @@ const Whiteboard = () => {
     // Assign to ref
     fabricCanvasRef.current = canvas;
 
-    // Set up drawing mode
-    canvas.freeDrawingBrush.color = activeColor;
-    canvas.freeDrawingBrush.width = brushWidth;
+    // Brush colour/width are applied by the "tool" effect below, so changing
+    // them does not dispose and rebuild the canvas.
 
     // Check if we're in standalone mode
     const standalone = sessionId === "new";
@@ -120,7 +133,7 @@ const Whiteboard = () => {
         // Ensure path has an ID and user ID
         const path = e.path;
         if (!path.id) {
-          path.id = generateId();
+          path.id = generateId(currentUser?.uid);
         }
 
         // Add user ID to track who created this object
@@ -141,7 +154,7 @@ const Whiteboard = () => {
         // Ensure object has an ID and user ID
         const obj = e.target;
         if (!obj.id) {
-          obj.id = generateId();
+          obj.id = generateId(currentUser?.uid);
         }
 
         // Add user ID if not present
@@ -184,23 +197,7 @@ const Whiteboard = () => {
         fabricCanvasRef.current = null;
       }
     };
-  }, [activeColor, brushWidth, sessionId, socket, connected, currentUser]);
-
-  // Request current whiteboard state when joining a session
-  const requestWhiteboardState = () => {
-    if (
-      !socket ||
-      !connected ||
-      sessionId === "new" ||
-      isUnmountingRef.current
-    ) {
-      return;
-    }
-
-    socket.emit("whiteboard-request-state", {
-      sessionId,
-    });
-  };
+  }, [sessionId, socket, connected, currentUser, requestWhiteboardState]);
 
   // Join session and setup socket listeners
   useEffect(() => {
@@ -241,7 +238,13 @@ const Whiteboard = () => {
         }
       } catch (error) {
         console.error("Failed to join session:", error);
-        if (isMounted) navigate("/whiteboard/new");
+        if (isMounted) {
+          // e.g. 403 private session without its code, 410 session ended
+          toast.error(
+            error.response?.data?.message || "Could not join this session"
+          );
+          navigate("/sessions");
+        }
       }
     };
 
@@ -455,16 +458,8 @@ const Whiteboard = () => {
         }
       };
 
-      // Remove any existing listeners to avoid duplicates
-      socket.off("whiteboard-draw");
-      socket.off("whiteboard-update");
-      socket.off("whiteboard-clear");
-      socket.off("whiteboard-state");
-      socket.off("whiteboard-state-request");
-      socket.off("users-update");
-      socket.off("joined-session-room");
-
-      // Add fresh listeners
+      // Named handlers: the cleanup below removes exactly these, so re-runs
+      // never leave duplicates (and other components' listeners are kept).
       socket.on("whiteboard-draw", handleWhiteboardDraw);
       socket.on("whiteboard-update", handleWhiteboardUpdate);
       socket.on("whiteboard-clear", handleWhiteboardClear);
@@ -511,57 +506,49 @@ const Whiteboard = () => {
     navigate,
     authenticatedRef,
     currentSession,
+    requestWhiteboardState,
   ]);
 
-  // Exit collaboration mode and switch to standalone mode
+  // The owner ended the session: leave it and go back to the session list.
+  useEffect(() => {
+    if (!socket || sessionId === "new") return;
+
+    const handleSessionEnded = (data) => {
+      if (data.sessionId !== sessionId) return;
+      // The owner handles their own exit in leaveCollaboration.
+      if (data.endedBy === currentUser?.uid) return;
+      toast(data.message || "This session has ended");
+      isUnmountingRef.current = true;
+      leaveSession(false);
+      navigate("/sessions");
+    };
+
+    socket.on("session-ended", handleSessionEnded);
+    return () => socket.off("session-ended", handleSessionEnded);
+  }, [socket, sessionId, leaveSession, navigate, currentUser]);
+
+  // "Exit Collaboration". For the owner this ends the session for everyone,
+  // so ask first; a participant just leaves (and keeps drawing standalone).
   const handleExitCollaboration = () => {
-    const isOwner =
-      currentSession &&
-      currentUser &&
-      currentSession.createdBy === currentUser.uid;
+    if (isSessionOwner(sessionId)) setShowEndSessionModal(true);
+    else leaveCollaboration();
+  };
 
-    // Check if the user is the session owner
-    if (isOwner && sessionId !== "new") {
-      console.log("Owner is exiting whiteboard session, marking as ended");
-
-      // If socket is connected, emit session-ended event
-      if (socket && connected) {
-        console.log("Emitting session-ended event from whiteboard");
-        socket.emit("end-session", {
-          sessionId,
-          userId: currentUser?.uid,
-        });
-
-        // Also dispatch a DOM event for LiveSessions page to listen to
-        window.dispatchEvent(
-          new CustomEvent("session-ended", {
-            detail: { sessionId },
-          })
-        );
-      }
-    }
-
-    if (socket && connected) {
-      // Notify server that user is intentionally leaving the session
-      console.log(`Emitting leave-session for session ${sessionId}`);
-      socket.emit("leave-session", {
-        sessionId,
-        userId: currentUser?.uid,
-      });
-
-      // Remove socket listeners
-      socket.off("whiteboard-draw");
-      socket.off("whiteboard-update");
-      socket.off("whiteboard-clear");
-      socket.off("whiteboard-state");
-      socket.off("whiteboard-state-request");
-      socket.off("users-update");
-      socket.off("joined-session-room");
+  const leaveCollaboration = async () => {
+    setShowEndSessionModal(false);
+    const { left, isOwner } = await exitCollaboration(sessionId);
+    if (!left) {
+      toast.error("Could not end the session. Please try again.");
+      return;
     }
 
     isUnmountingRef.current = true;
-    leaveSession();
-    navigate("/whiteboard/new");
+    if (isOwner) {
+      toast.success("Session ended");
+      navigate("/sessions"); // where its card now shows "Completed"
+    } else {
+      navigate("/whiteboard/new");
+    }
   };
 
   // Handle navigating back to code session view
@@ -595,7 +582,7 @@ const Whiteboard = () => {
     // Helper function to create shapes and emit updates
     const createShapeAndEmit = (obj) => {
       // Add ID to the object
-      obj.id = generateId();
+      obj.id = generateId(currentUser?.uid);
       obj.userId = currentUser?.uid || "anonymous";
 
       canvas.add(obj);
@@ -626,9 +613,8 @@ const Whiteboard = () => {
       case "select":
         canvas.isDrawingMode = false;
         break;
-      case "rectangle":
+      case "rectangle": {
         canvas.isDrawingMode = false;
-        setIsDrawing(false);
 
         // Create a rectangle at center of canvas
         const rect = new fabric.Rect({
@@ -644,9 +630,9 @@ const Whiteboard = () => {
 
         createShapeAndEmit(rect);
         break;
-      case "circle":
+      }
+      case "circle": {
         canvas.isDrawingMode = false;
-        setIsDrawing(false);
 
         // Create a circle at center of canvas
         const circle = new fabric.Circle({
@@ -661,7 +647,8 @@ const Whiteboard = () => {
 
         createShapeAndEmit(circle);
         break;
-      case "text":
+      }
+      case "text": {
         canvas.isDrawingMode = false;
 
         // Add text
@@ -676,6 +663,7 @@ const Whiteboard = () => {
 
         createShapeAndEmit(text);
         break;
+      }
       default:
         canvas.isDrawingMode = true;
     }
@@ -776,23 +764,24 @@ const Whiteboard = () => {
     return sessionTitle;
   };
 
-  // Update the document title effect to use getDisplayTitle
+  const displayTitle = getDisplayTitle();
+
+  // Show the session name in the browser tab
   useEffect(() => {
-    // Set the document title based on the session
-    document.title = `${getDisplayTitle()} - CodeColab`;
+    document.title = `${displayTitle} - CodeColab`;
 
     // Clean up when component unmounts
     return () => {
       document.title = "CodeColab";
     };
-  }, [currentSession, sessionId]);
+  }, [displayTitle]);
 
   return (
     <div className="whiteboard-container">
       {/* Whiteboard Header */}
       <div className="whiteboard-header">
         <div className="header-left">
-          <h1>{getDisplayTitle()}</h1>
+          <h1>{displayTitle}</h1>
           <div className="connection-status">
             <span
               className={`status-indicator ${
@@ -975,6 +964,17 @@ const Whiteboard = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Owner leaving = ending the session for everyone */}
+      {showEndSessionModal && (
+        <ConfirmModal
+          title="End Session"
+          message="You own this session. Leaving will end it for everyone: all participants will be sent back to Live Sessions and it will show as Completed."
+          confirmLabel="End Session"
+          onConfirm={leaveCollaboration}
+          onCancel={() => setShowEndSessionModal(false)}
+        />
       )}
     </div>
   );

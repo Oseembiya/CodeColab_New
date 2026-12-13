@@ -1,145 +1,34 @@
+// The signed-in user's activity stats: GET /api/metrics
+//
+// Read-only on purpose. The backend computes the stats itself from what
+// users do (see models/userStats.js), so a client cannot inflate them.
+// (There used to be POST /increment, which let the browser add any number.)
 const express = require("express");
-const router = express.Router();
-const { db } = require("../config/firebase");
-//const {  } = require("../middleware/auth");
+const { userStats } = require("../models");
+const { authenticateUser } = require("../middleware/auth");
 
-// Get user metrics
+const router = express.Router();
+
+router.use(authenticateUser);
+
 router.get("/", async (req, res) => {
   try {
-    const userRef = db.collection("users").doc(req.user.uid);
-    const userDoc = await userRef.get();
-
-    if (!userDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "User not found",
-      });
-    }
-
-    const userData = userDoc.data();
-
-    // Get metrics or initialize if not exist
-    const metrics = userData.metrics || {
-      totalSessions: 0,
-      hoursSpent: 0,
-      linesOfCode: 0,
-      collaborations: 0,
-      lastUpdated: new Date(),
-    };
-
+    const stats = await userStats.get(req.user.uid);
     res.status(200).json({
       status: "success",
-      data: metrics,
+      data: {
+        totalSessions: stats.totalSessions,
+        collaborations: stats.collaborations,
+        linesOfCode: stats.linesOfCode,
+        hoursSpent: stats.hoursSpent,
+        lastUpdated: stats.updatedAt,
+      },
     });
   } catch (error) {
     console.error("Error fetching user metrics:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to fetch user metrics",
-    });
-  }
-});
-
-// Update user metrics
-router.put("/", async (req, res) => {
-  try {
-    const { metricsUpdate } = req.body;
-    const userRef = db.collection("users").doc(req.user.uid);
-
-    // Get current user data
-    const userDoc = await userRef.get();
-    if (!userDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "User not found",
-      });
-    }
-
-    const userData = userDoc.data();
-    const currentMetrics = userData.metrics || {
-      totalSessions: 0,
-      hoursSpent: 0,
-      linesOfCode: 0,
-      collaborations: 0,
-      lastUpdated: new Date(),
-    };
-
-    // Update metrics with new values
-    const updatedMetrics = {
-      ...currentMetrics,
-      ...metricsUpdate,
-      lastUpdated: new Date(),
-    };
-
-    // Update user document with new metrics
-    await userRef.update({ metrics: updatedMetrics });
-
-    res.status(200).json({
-      status: "success",
-      data: updatedMetrics,
-    });
-  } catch (error) {
-    console.error("Error updating user metrics:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update user metrics",
-    });
-  }
-});
-
-// Increment specific metric fields
-router.post("/increment",async (req, res) => {
-  try {
-    const { increments } = req.body;
-    const userRef = db.collection("users").doc(req.user.uid);
-
-    // Transaction to safely update metrics
-    await db.runTransaction(async (transaction) => {
-      const userDoc = await transaction.get(userRef);
-
-      if (!userDoc.exists) {
-        throw new Error("User not found");
-      }
-
-      const userData = userDoc.data();
-      const currentMetrics = userData.metrics || {
-        totalSessions: 0,
-        hoursSpent: 0,
-        linesOfCode: 0,
-        collaborations: 0,
-        lastUpdated: new Date(),
-      };
-
-      // Apply increments
-      const updatedMetrics = { ...currentMetrics };
-
-      for (const [key, value] of Object.entries(increments)) {
-        if (key in currentMetrics && typeof value === "number") {
-          updatedMetrics[key] = (currentMetrics[key] || 0) + value;
-        }
-      }
-
-      updatedMetrics.lastUpdated = new Date();
-
-      // Update the document
-      transaction.update(userRef, { metrics: updatedMetrics });
-
-      return updatedMetrics;
-    });
-
-    const updatedUserDoc = await userRef.get();
-    const updatedMetrics = updatedUserDoc.data().metrics;
-
-    res.status(200).json({
-      status: "success",
-      data: updatedMetrics,
-    });
-  } catch (error) {
-    console.error("Error incrementing metrics:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to increment metrics",
-    });
+    res
+      .status(500)
+      .json({ status: "error", message: "Failed to fetch user metrics" });
   }
 });
 

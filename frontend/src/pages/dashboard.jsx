@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   FaUsers,
@@ -16,12 +16,15 @@ import {
   FaHandshake,
   FaPencilAlt,
 } from "react-icons/fa";
-import { useSession } from "../contexts/SessionContext";
-import { useUserMetrics } from "../contexts/UserMetricsContext";
-import { useSocket } from "../contexts/SocketContext";
+
+import { useSession } from "../contexts/Session";
+import { useUserMetrics } from "../contexts/UserMetrics";
+import { LANGUAGES } from "../utils/languages";
+import { useSocket } from "../contexts/Socket";
+
 import "../styles/pages/Dashboard.css";
 
-// Placeholder component for the session creation modal
+// Session creation modal component
 const CreateSessionModal = ({ isQuickStart, onClose, onSubmit }) => {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -71,11 +74,11 @@ const CreateSessionModal = ({ isQuickStart, onClose, onSubmit }) => {
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
             >
-              <option value="javascript">JavaScript</option>
-              <option value="python">Python</option>
-              <option value="java">Java</option>
-              <option value="csharp">C#</option>
-              <option value="cpp">C++</option>
+              {LANGUAGES.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
             </select>
           </div>
           <div className="form-group">
@@ -120,11 +123,16 @@ const Dashboard = () => {
     return "Good evening";
   });
 
-  const { metrics, loading: metricsLoading } = useUserMetrics();
+  const { metrics, loading: metricsLoading, refreshMetrics } = useUserMetrics();
+
+  // Stats change while the user is in sessions; show the latest on arrival.
+  useEffect(() => {
+    refreshMetrics();
+  }, [refreshMetrics]);
   const { socket } = useSocket();
 
   // Add this state for platform metrics
-  const [localPlatformStats, setLocalPlatformStats] = useState({
+  const [platFormStats, setPlatFormStats] = useState({
     activeSessions: 0,
     collaboratingUsers: 0,
     codeLinesSynced: "0",
@@ -161,7 +169,7 @@ const Dashboard = () => {
       socket.emit("request-global-stats");
 
       // Handle incoming global stats
-      socket.on("global-stats", (stats) => {
+      const handleGlobalStats = (stats) => {
         // Format the total lines of code for display
         let formattedLineCount = "0";
         if (stats.totalLinesOfCode) {
@@ -179,15 +187,16 @@ const Dashboard = () => {
         }
 
         // Store platform stats directly in local component state
-        setLocalPlatformStats({
+        setPlatFormStats({
           activeSessions: stats.activeSessions || 0,
           collaboratingUsers: stats.collaboratingUsers || 0,
           codeLinesSynced: formattedLineCount,
         });
-      });
+      };
 
+      socket.on("global-stats", handleGlobalStats);
       return () => {
-        socket.off("global-stats");
+        socket.off("global-stats", handleGlobalStats);
       };
     }
   }, [socket]);
@@ -332,21 +341,21 @@ const Dashboard = () => {
           <div className="stat-icon">
             <FaCode />
           </div>
-          <h3>{localPlatformStats.activeSessions || 0}</h3>
+          <h3>{platFormStats.activeSessions || 0}</h3>
           <p>Active Sessions</p>
         </div>
         <div className="stat-item">
           <div className="stat-icon">
             <FaUsers />
           </div>
-          <h3>{localPlatformStats.collaboratingUsers || 0}</h3>
+          <h3>{platFormStats.collaboratingUsers || 0}</h3>
           <p>Users Collaborating Now</p>
         </div>
         <div className="stat-item">
           <div className="stat-icon">
             <FaFileCode />
           </div>
-          <h3>{localPlatformStats.codeLinesSynced || "0"}</h3>
+          <h3>{platFormStats.codeLinesSynced || "0"}</h3>
           <p>Code Lines Synced</p>
         </div>
       </div>

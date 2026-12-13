@@ -1,7 +1,6 @@
-import { useState, useEffect, useRef } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { fabric } from "fabric";
-import { useAuth } from "../contexts/AuthContext";
 import {
   FaPencilAlt,
   FaEraser,
@@ -18,8 +17,6 @@ import {
 import "../styles/pages/Whiteboard.css";
 
 const StandaloneWhiteboard = () => {
-  const navigate = useNavigate();
-  const { currentUser } = useAuth();
   const canvasRef = useRef(null);
   const fabricCanvasRef = useRef(null);
 
@@ -33,7 +30,6 @@ const StandaloneWhiteboard = () => {
     const savedWidth = localStorage.getItem("standaloneWhiteboardBrushWidth");
     return savedWidth ? parseInt(savedWidth) : 3;
   });
-  const [isDrawing, setIsDrawing] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   // Colors palette
@@ -74,8 +70,9 @@ const StandaloneWhiteboard = () => {
     }
   };
 
-  // Update canvas settings based on current tool
-  const updateCanvasSettings = () => {
+  // Update canvas settings based on current tool.
+  // useCallback: a new function only when the tool, colour or width change.
+  const updateCanvasSettings = useCallback(() => {
     if (!fabricCanvasRef.current) return;
 
     const canvas = fabricCanvasRef.current;
@@ -96,11 +93,9 @@ const StandaloneWhiteboard = () => {
         break;
       case "rectangle":
         canvas.isDrawingMode = false;
-        setIsDrawing(true);
         break;
       case "circle":
         canvas.isDrawingMode = false;
-        setIsDrawing(true);
         break;
       case "text":
         canvas.isDrawingMode = false;
@@ -108,7 +103,7 @@ const StandaloneWhiteboard = () => {
       default:
         canvas.isDrawingMode = true;
     }
-  };
+  }, [activeTool, activeColor, brushWidth]);
 
   // Initialize canvas and fabric
   useEffect(() => {
@@ -160,12 +155,15 @@ const StandaloneWhiteboard = () => {
       canvas.dispose();
       fabricCanvasRef.current = null;
     };
+    // Create the canvas once, on mount. It reads the initial colour/width and
+    // restores the saved board; later changes are applied by the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Update canvas tool when active tool changes
   useEffect(() => {
     updateCanvasSettings();
-  }, [activeTool, activeColor, brushWidth]);
+  }, [updateCanvasSettings]);
 
   // Handle tool selection
   const handleToolSelect = (tool) => {
@@ -250,38 +248,6 @@ const StandaloneWhiteboard = () => {
     canvas.add(text);
     canvas.setActiveObject(text);
     canvas.renderAll();
-  };
-
-  // Rectangle drawing logic
-  const handleCanvasMouseDown = (options) => {
-    if (activeTool === "rectangle") {
-      const canvas = fabricCanvasRef.current;
-      const pointer = canvas.getPointer(options.e);
-      const rect = new fabric.Rect({
-        left: pointer.x,
-        top: pointer.y,
-        width: 1,
-        height: 1,
-        fill: "transparent",
-        stroke: activeColor,
-        strokeWidth: brushWidth,
-      });
-      canvas.add(rect);
-      canvas.setActiveObject(rect);
-    } else if (activeTool === "circle") {
-      const canvas = fabricCanvasRef.current;
-      const pointer = canvas.getPointer(options.e);
-      const circle = new fabric.Circle({
-        left: pointer.x,
-        top: pointer.y,
-        radius: 1,
-        fill: "transparent",
-        stroke: activeColor,
-        strokeWidth: brushWidth,
-      });
-      canvas.add(circle);
-      canvas.setActiveObject(circle);
-    }
   };
 
   return (
