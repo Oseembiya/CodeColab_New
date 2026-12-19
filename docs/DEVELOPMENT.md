@@ -114,7 +114,7 @@ install the VS Code "Prettier" extension and turn on "Format On Save".
 
 ### Names
 
-- React components and pages: `PascalCase.jsx`, named after the component they export (`LiveSessions.jsx`). A page's CSS file has the same name (the standalone pages share `Session.css` and `Whiteboard.css`).
+- React components and pages: `PascalCase.jsx`, named after the component they export (`LiveSessions.jsx`). A page's CSS file has the same name (`ResetPassword` shares `Login.css`, and the standalone pages share `Session.css` and `Whiteboard.css`).
 - Everything else (`utils/`, `services/`, backend files): `camelCase.js`.
 - Folders: lowercase (`components/session/`).
 
@@ -221,8 +221,10 @@ On every push to `main` (or manually from the Actions tab):
 1. **The whole CI workflow runs first.** If any test fails, nothing is deployed.
 2. Then, in parallel:
    - **Rules:** `firestore.rules` and `storage.rules` are deployed with `firebase deploy`, if the `FIREBASE_DEPLOY_SERVICE_ACCOUNT` secret is set (otherwise skipped with a warning).
-   - **Backend:** Render's deploy hook is called (`RENDER_DEPLOY_HOOK` secret).
-   - **Frontend:** built with the production secrets and deployed to Netlify.
+   - **Backend:** Render's deploy hook is called, if the `RENDER_DEPLOY_HOOK` secret is set.
+   - **Frontend:** built with the production secrets and deployed to Netlify, if `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID` are set.
+
+   Without those secrets these two jobs skip with a warning, because Netlify and Render are connected to the repository and deploy `main` by themselves. They do not wait for the tests, so merge a pull request only when its checks are green.
 3. **Smoke check:** the live backend's `/health` must answer within about 5 minutes.
 
 To let CI deploy the rules, create a service account key in the Google Cloud

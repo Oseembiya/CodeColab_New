@@ -1,7 +1,11 @@
 // Steps that several end-to-end tests share. Each one does what a user would
 // do in the browser, so the tests read like user journeys.
 const { expect } = require("@playwright/test");
-const { PROJECT_ID, FIRESTORE_EMULATOR } = require("../support/config");
+const {
+  PROJECT_ID,
+  FIRESTORE_EMULATOR,
+  AUTH_EMULATOR,
+} = require("../support/config");
 
 const PASSWORD = "secret123";
 const suffix = () =>
@@ -85,7 +89,20 @@ async function readCollection(collection) {
   return (await res.json()).documents || [];
 }
 
+// The link in the last password reset email to an address. The Auth emulator
+// sends no real emails; it keeps the links and lists them here.
+async function passwordResetLink(email) {
+  const res = await fetch(
+    `http://${AUTH_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/oobCodes`,
+  );
+  const { oobCodes = [] } = await res.json();
+  return oobCodes
+    .filter((c) => c.email === email && c.requestType === "PASSWORD_RESET")
+    .at(-1)?.oobLink;
+}
+
 module.exports = {
+  passwordResetLink,
   PASSWORD,
   uniqueTitle,
   signUp,

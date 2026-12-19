@@ -24,6 +24,7 @@ vi.mock("./components/layout/Sidebar", () => ({
 
 vi.mock("./pages/Dashboard", () => stub("Dashboard"));
 vi.mock("./pages/Login", () => stub("Login"));
+vi.mock("./pages/ResetPassword", () => stub("Reset password"));
 vi.mock("./pages/Demo", () => stub("Demo"));
 vi.mock("./pages/Profile", () => stub("Profile"));
 vi.mock("./pages/Session", () => stub("Session"));
@@ -64,6 +65,7 @@ describe("signed out", () => {
     ["/standalone-editor", "Standalone editor page"],
     ["/standalone-whiteboard", "Standalone whiteboard page"],
     ["/demo", "Demo page"],
+    ["/reset-password", "Reset password page"],
   ])("%s is public", (path, page) => {
     visit(path);
     expect(heading()).toBe(page);
@@ -83,6 +85,7 @@ describe("signed in", () => {
   test.each([
     ["/", "Dashboard page"],
     ["/auth", "Dashboard page"],
+    ["/reset-password", "Dashboard page"],
     ["/dashboard", "Dashboard page"],
     ["/sessions", "Live sessions page"],
     ["/session/abc", "Session page"],

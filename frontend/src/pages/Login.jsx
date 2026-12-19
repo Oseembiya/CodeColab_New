@@ -95,9 +95,8 @@ const Login = () => {
       null, // No photo file
       "", // No bio
     );
-    setTimeout(() => {
-      navigate("/dashboard");
-    }, 2000);
+    // No navigate() here: once signed in, the /auth route itself goes to the
+    // dashboard. A second, later jump would pull the user off another page.
   };
 
   // Handle social authentication
@@ -170,7 +169,6 @@ const Login = () => {
                   required
                   autoComplete="current-password"
                   placeholder="************"
-                  maxLength={12}
                 />
                 <button
                   type="button"
@@ -195,7 +193,11 @@ const Login = () => {
                   />
                   <label htmlFor="rememberMe">Remember me</label>
                 </div>
-                <Link to="/reset-password" className="forgot-password">
+                <Link
+                  to="/reset-password"
+                  state={{ email: loginData.email }}
+                  className="forgot-password"
+                >
                   Forgot password?
                 </Link>
               </div>
@@ -256,7 +258,6 @@ const Login = () => {
                   placeholder="**********"
                   required
                   autoComplete="new-password"
-                  maxLength={12}
                 />
                 <button
                   type="button"
@@ -283,7 +284,6 @@ const Login = () => {
                   placeholder="**********"
                   required
                   autoComplete="new-password"
-                  maxLength={12}
                 />
                 <button
                   type="button"
