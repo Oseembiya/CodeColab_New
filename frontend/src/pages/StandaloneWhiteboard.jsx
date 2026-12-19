@@ -48,7 +48,7 @@ const StandaloneWhiteboard = () => {
       const canvasData = fabricCanvasRef.current.toJSON();
       localStorage.setItem(
         "standaloneWhiteboardCanvas",
-        JSON.stringify(canvasData)
+        JSON.stringify(canvasData),
       );
     }
   };

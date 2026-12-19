@@ -17,7 +17,6 @@ const EditorToolbar = ({
   setShowEditorTools,
   currentChallenge,
   setShowChallengeDetailsModal,
-  sessionId,
   handleChallengeButtonClick,
   handleRunCode,
   isRunning,
@@ -67,29 +66,25 @@ const EditorToolbar = ({
       </div>
 
       <div className="toolbar-right">
-        {sessionId !== "new" && (
-          <>
-            <button
-              className={`video-chat-button ${showVideoChat ? "active" : ""}`}
-              onClick={onToggleVideoChat}
-              title={showVideoChat ? "Hide Video Chat" : "Show Video Chat"}
-            >
-              {showVideoChat ? <FaVideoSlash /> : <FaVideo />}
-              <span className="button-text">
-                {showVideoChat ? "End Call" : "Video Call"}
-              </span>
-            </button>
+        <button
+          className={`video-chat-button ${showVideoChat ? "active" : ""}`}
+          onClick={onToggleVideoChat}
+          title={showVideoChat ? "Hide Video Chat" : "Show Video Chat"}
+        >
+          {showVideoChat ? <FaVideoSlash /> : <FaVideo />}
+          <span className="button-text">
+            {showVideoChat ? "End Call" : "Video Call"}
+          </span>
+        </button>
 
-            <button
-              className="challenge-button"
-              onClick={handleChallengeButtonClick}
-              title="Choose a coding challenge"
-            >
-              <FaPuzzlePiece />{" "}
-              {currentChallenge ? "Change Challenge" : "Challenges"}
-            </button>
-          </>
-        )}
+        <button
+          className="challenge-button"
+          onClick={handleChallengeButtonClick}
+          title="Choose a coding challenge"
+        >
+          <FaPuzzlePiece />{" "}
+          {currentChallenge ? "Change Challenge" : "Challenges"}
+        </button>
         <button
           className="run-button"
           onClick={handleRunCode}

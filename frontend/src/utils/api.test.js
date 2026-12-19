@@ -21,14 +21,18 @@ describe("apiClient", () => {
     const getIdToken = vi.fn().mockResolvedValue("id-token-123");
     auth.currentUser = { getIdToken };
 
-    const res = await apiClient.get("/api/sessions", { adapter: echoAuthHeader });
+    const res = await apiClient.get("/api/sessions", {
+      adapter: echoAuthHeader,
+    });
 
     expect(res.data).toBe("Bearer id-token-123");
     expect(getIdToken).toHaveBeenCalledTimes(1);
   });
 
   test("sends no token when nobody is signed in", async () => {
-    const res = await apiClient.get("/api/sessions", { adapter: echoAuthHeader });
+    const res = await apiClient.get("/api/sessions", {
+      adapter: echoAuthHeader,
+    });
     expect(res.data).toBeNull();
   });
 
@@ -41,7 +45,9 @@ describe("apiClient", () => {
 describe("publicApiClient", () => {
   test("never sends a token, even when signed in", async () => {
     auth.currentUser = { getIdToken: vi.fn().mockResolvedValue("secret") };
-    const res = await publicApiClient.get("/api/sessions/public", { adapter: echoAuthHeader });
+    const res = await publicApiClient.get("/api/sessions/public", {
+      adapter: echoAuthHeader,
+    });
     expect(res.data).toBeNull();
   });
 });

@@ -15,7 +15,12 @@ const renderToolbar = (props = {}) => {
     toggleFullscreen: vi.fn(),
   };
   render(
-    <EditorToolbar language="javascript" sessionId="abc" isRunning={false} {...handlers} {...props} />
+    <EditorToolbar
+      language="javascript"
+      isRunning={false}
+      {...handlers}
+      {...props}
+    />,
   );
   return handlers;
 };
@@ -25,7 +30,9 @@ describe("EditorToolbar", () => {
     renderToolbar({ language: "cpp" });
     const select = screen.getByRole("combobox");
     expect(select).toHaveValue("cpp");
-    expect(screen.getAllByRole("option").map((o) => o.value)).toEqual(LANGUAGES.map((l) => l.id));
+    expect(screen.getAllByRole("option").map((o) => o.value)).toEqual(
+      LANGUAGES.map((l) => l.id),
+    );
   });
 
   test("changing the language calls the handler", async () => {
@@ -43,16 +50,14 @@ describe("EditorToolbar", () => {
     expect(screen.getByRole("button", { name: /running/i })).toBeDisabled();
   });
 
-  test("a collaborative session shows video and challenge buttons", () => {
+  test("shows the video and challenge buttons", () => {
     renderToolbar();
-    expect(screen.getByRole("button", { name: /video call/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /challenges/i })).toBeInTheDocument();
-  });
-
-  test("the standalone editor hides them", () => {
-    renderToolbar({ sessionId: "new" });
-    expect(screen.queryByRole("button", { name: /video call/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /challenges/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /video call/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /challenges/i }),
+    ).toBeInTheDocument();
   });
 
   test("an active challenge is shown and opens its details", async () => {
@@ -61,6 +66,8 @@ describe("EditorToolbar", () => {
     });
     await userEvent.click(screen.getByTitle("View challenge details"));
     expect(setShowChallengeDetailsModal).toHaveBeenCalledWith(true);
-    expect(screen.getByRole("button", { name: /change challenge/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /change challenge/i }),
+    ).toBeInTheDocument();
   });
 });

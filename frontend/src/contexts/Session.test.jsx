@@ -29,7 +29,9 @@ const mySessions = [
   { id: "mine", name: "Mine", createdBy: "alice", status: "active" },
   { id: "theirs", name: "Theirs", createdBy: "bob", status: "active" },
 ];
-const publicSessions = [{ id: "pub", name: "Public", createdBy: "bob", status: "active" }];
+const publicSessions = [
+  { id: "pub", name: "Public", createdBy: "bob", status: "active" },
+];
 
 let socket;
 
@@ -75,21 +77,30 @@ describe("ownership", () => {
     expect(result.current.isSessionOwner("mine")).toBe(true);
     expect(result.current.isSessionOwner("theirs")).toBe(false);
     expect(result.current.isSessionOwner("unknown")).toBe(false);
-    expect(result.current.isSessionOwner("new")).toBe(false);
   });
 });
 
 describe("joinSession", () => {
   test("sends the join code only when one is given", async () => {
-    vi.mocked(apiClient.post).mockResolvedValue(ok({ id: "pub", createdBy: "bob" }));
+    vi.mocked(apiClient.post).mockResolvedValue(
+      ok({ id: "pub", createdBy: "bob" }),
+    );
     const { result } = await renderSession();
 
     await act(() => result.current.joinSession("pub"));
-    expect(apiClient.post).toHaveBeenLastCalledWith("/api/sessions/pub/join", {});
+    expect(apiClient.post).toHaveBeenLastCalledWith(
+      "/api/sessions/pub/join",
+      {},
+    );
 
     await act(() => result.current.joinSession("pub", "ABC234"));
-    expect(apiClient.post).toHaveBeenLastCalledWith("/api/sessions/pub/join", { code: "ABC234" });
-    expect(result.current.currentSession).toEqual({ id: "pub", createdBy: "bob" });
+    expect(apiClient.post).toHaveBeenLastCalledWith("/api/sessions/pub/join", {
+      code: "ABC234",
+    });
+    expect(result.current.currentSession).toEqual({
+      id: "pub",
+      createdBy: "bob",
+    });
   });
 
   test("passes server errors on to the page", async () => {
@@ -101,7 +112,9 @@ describe("joinSession", () => {
 
 describe("exitCollaboration", () => {
   test("the owner ends the session for everyone, then leaves", async () => {
-    vi.mocked(apiClient.post).mockResolvedValue({ data: { status: "success" } });
+    vi.mocked(apiClient.post).mockResolvedValue({
+      data: { status: "success" },
+    });
     const { result } = await renderSession();
 
     let outcome;
@@ -111,8 +124,12 @@ describe("exitCollaboration", () => {
 
     expect(outcome).toEqual({ left: true, isOwner: true });
     expect(apiClient.post).toHaveBeenCalledWith("/api/sessions/mine/end", {});
-    expect(socket.emit).toHaveBeenCalledWith("leave-session", { sessionId: "mine" });
-    expect(result.current.sessions.find((s) => s.id === "mine").status).toBe("ended");
+    expect(socket.emit).toHaveBeenCalledWith("leave-session", {
+      sessionId: "mine",
+    });
+    expect(result.current.sessions.find((s) => s.id === "mine").status).toBe(
+      "ended",
+    );
   });
 
   test("if ending fails, the owner stays (so they can try again)", async () => {
@@ -125,8 +142,13 @@ describe("exitCollaboration", () => {
     });
 
     expect(outcome).toEqual({ left: false, isOwner: true });
-    expect(socket.emit).not.toHaveBeenCalledWith("leave-session", expect.anything());
-    expect(result.current.sessions.find((s) => s.id === "mine").status).toBe("active");
+    expect(socket.emit).not.toHaveBeenCalledWith(
+      "leave-session",
+      expect.anything(),
+    );
+    expect(result.current.sessions.find((s) => s.id === "mine").status).toBe(
+      "active",
+    );
   });
 
   test("a participant just leaves; the session goes on", async () => {
@@ -139,16 +161,26 @@ describe("exitCollaboration", () => {
 
     expect(outcome).toEqual({ left: true, isOwner: false });
     expect(apiClient.post).not.toHaveBeenCalled();
-    expect(socket.emit).toHaveBeenCalledWith("leave-session", { sessionId: "theirs" });
+    expect(socket.emit).toHaveBeenCalledWith("leave-session", {
+      sessionId: "theirs",
+    });
   });
 });
 
 describe("live updates", () => {
   test("a session-status-changed event marks the card as ended", async () => {
     const { result } = await renderSession();
-    expect(socket.on).toHaveBeenCalledWith("session-status-changed", expect.any(Function));
+    expect(socket.on).toHaveBeenCalledWith(
+      "session-status-changed",
+      expect.any(Function),
+    );
 
-    act(() => socket.serverSends("session-status-changed", { sessionId: "pub", status: "ended" }));
+    act(() =>
+      socket.serverSends("session-status-changed", {
+        sessionId: "pub",
+        status: "ended",
+      }),
+    );
 
     expect(result.current.publicSessions[0].status).toBe("ended");
   });
@@ -156,7 +188,10 @@ describe("live updates", () => {
   test("the listener is removed on unmount", async () => {
     const { unmount } = await renderSession();
     unmount();
-    expect(socket.off).toHaveBeenCalledWith("session-status-changed", expect.any(Function));
+    expect(socket.off).toHaveBeenCalledWith(
+      "session-status-changed",
+      expect.any(Function),
+    );
   });
 });
 
@@ -167,7 +202,10 @@ describe("session code cache", () => {
 
     act(() => result.current.updateSessionCode("mine", "print(1)", "python"));
 
-    expect(result.current.getSessionCode("mine")).toMatchObject({ code: "print(1)", language: "python" });
+    expect(result.current.getSessionCode("mine")).toMatchObject({
+      code: "print(1)",
+      language: "python",
+    });
     expect(result.current.getSessionCode("theirs")).toBeNull();
   });
 });

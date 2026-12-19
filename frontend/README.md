@@ -35,8 +35,8 @@ The backend must be running too (see [../backend/README.md](../backend/README.md
 | `src/utils/languages.js` | Supported languages (same ids as the backend) |
 | `src/test/setup.js` | Test setup: DOM matchers, cleanup, and a stand-in for `services/firebase.js` |
 | `src/**/*.test.jsx` | Tests, next to the file they test |
-| `src/pages/` | One component per route (`SessionRefactored.jsx` is the shared editor) |
-| `src/components/` | `Session/` editor UI, `VideoChat`, `ParticipantsList`, `layout/Sidebar` |
+| `src/pages/` | One component per route (`Session.jsx` is the shared editor) |
+| `src/components/` | `session/` editor UI, `VideoChat`, `ParticipantsList`, `layout/Sidebar` |
 | `src/styles/` | CSS per page/component |
 
 How to lint, write and run tests, and test the API by hand:

@@ -18,23 +18,25 @@ const { passThrough, stub } = vi.hoisted(() => ({
 vi.mock("./contexts/Socket", () => ({ SocketProvider: passThrough }));
 vi.mock("./contexts/UserMetrics", () => ({ UserMetricsProvider: passThrough }));
 vi.mock("./contexts/Session", () => ({ SessionProvider: passThrough }));
-vi.mock("./components/layout/Sidebar", () => ({ default: () => <nav>Sidebar</nav> }));
+vi.mock("./components/layout/Sidebar", () => ({
+  default: () => <nav>Sidebar</nav>,
+}));
 
-vi.mock("./pages/dashboard", () => stub("Dashboard"));
-vi.mock("./pages/login", () => stub("Login"));
-vi.mock("./pages/demo", () => stub("Demo"));
-vi.mock("./pages/profile", () => stub("Profile"));
-vi.mock("./pages/SessionRefactored", () => stub("Session"));
-vi.mock("./pages/whiteboard", () => stub("Whiteboard"));
-vi.mock("./pages/standaloneEditor", () => stub("Standalone editor"));
-vi.mock("./pages/standaloneWhiteboard", () => stub("Standalone whiteboard"));
-vi.mock("./pages/liveSessions", () => stub("Live sessions"));
+vi.mock("./pages/Dashboard", () => stub("Dashboard"));
+vi.mock("./pages/Login", () => stub("Login"));
+vi.mock("./pages/Demo", () => stub("Demo"));
+vi.mock("./pages/Profile", () => stub("Profile"));
+vi.mock("./pages/Session", () => stub("Session"));
+vi.mock("./pages/Whiteboard", () => stub("Whiteboard"));
+vi.mock("./pages/StandaloneEditor", () => stub("Standalone editor"));
+vi.mock("./pages/StandaloneWhiteboard", () => stub("Standalone whiteboard"));
+vi.mock("./pages/LiveSessions", () => stub("Live sessions"));
 
 const visit = (path) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <App />
-    </MemoryRouter>
+    </MemoryRouter>,
   );
 
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
@@ -42,13 +44,16 @@ const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 describe("signed out", () => {
   beforeEach(() => vi.mocked(useAuth).mockReturnValue({ currentUser: null }));
 
-  test.each(["/dashboard", "/profile", "/sessions", "/session/abc", "/whiteboard/abc"])(
-    "%s redirects to the login page",
-    (path) => {
-      visit(path);
-      expect(heading()).toBe("Login page");
-    }
-  );
+  test.each([
+    "/dashboard",
+    "/profile",
+    "/sessions",
+    "/session/abc",
+    "/whiteboard/abc",
+  ])("%s redirects to the login page", (path) => {
+    visit(path);
+    expect(heading()).toBe("Login page");
+  });
 
   test("/ goes to the login page", () => {
     visit("/");
@@ -71,7 +76,9 @@ describe("signed out", () => {
 });
 
 describe("signed in", () => {
-  beforeEach(() => vi.mocked(useAuth).mockReturnValue({ currentUser: { uid: "alice" } }));
+  beforeEach(() =>
+    vi.mocked(useAuth).mockReturnValue({ currentUser: { uid: "alice" } }),
+  );
 
   test.each([
     ["/", "Dashboard page"],

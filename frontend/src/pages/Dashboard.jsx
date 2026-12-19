@@ -131,7 +131,7 @@ const Dashboard = () => {
   }, [refreshMetrics]);
   const { socket } = useSocket();
 
-  // Add this state for platform metrics
+  // Live numbers for the whole platform
   const [platFormStats, setPlatFormStats] = useState({
     activeSessions: 0,
     collaboratingUsers: 0,
@@ -468,7 +468,7 @@ const Dashboard = () => {
               <Link to="/standalone-editor" className="standalone-button">
                 <FaCode /> Code Editor
               </Link>
-              <Link to="/whiteboard/new" className="standalone-button">
+              <Link to="/standalone-whiteboard" className="standalone-button">
                 <FaPencilAlt /> Whiteboard
               </Link>
             </div>

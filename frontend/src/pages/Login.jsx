@@ -11,9 +11,9 @@ import {
   FaEyeSlash,
 } from "react-icons/fa";
 import { useAuth } from "../contexts/Auth";
-import "../styles/pages/Auth.css";
+import "../styles/pages/Login.css";
 
-const Auth = () => {
+const Login = () => {
   const [activeTab, setActiveTab] = useState("login");
   const navigate = useNavigate();
   const {
@@ -21,7 +21,7 @@ const Auth = () => {
     signup,
     loginWithGoogle,
     loginWithGithub,
-    clearMessages, // Add this
+    clearMessages,
     error,
     success,
     isLoading,
@@ -93,7 +93,7 @@ const Auth = () => {
       registerData.email,
       registerData.password,
       null, // No photo file
-      "" // No bio
+      "", // No bio
     );
     setTimeout(() => {
       navigate("/dashboard");
@@ -360,4 +360,4 @@ const Auth = () => {
   );
 };
 
-export default Auth;
+export default Login;

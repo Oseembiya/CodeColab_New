@@ -107,14 +107,6 @@
   font-weight: normal;
 }
 
-.participant-status {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .participant-media {
   display: flex;
   align-items: center;
@@ -170,13 +162,4 @@
 
 .refresh-button.refreshing svg {
   animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
 }

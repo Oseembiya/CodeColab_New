@@ -53,7 +53,7 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
   // Periodically request updated participants list to ensure synchronization
   useEffect(() => {
     const sessionId = getSessionId();
-    if (!sessionId || sessionId === "new") return;
+    if (!sessionId) return;
 
     // Request users list initially
     if (socket && connected) {
@@ -73,7 +73,7 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
   // Handle manual refresh of participant list
   const handleRefreshParticipants = () => {
     const sessionId = getSessionId();
-    if (!sessionId || sessionId === "new") return;
+    if (!sessionId) return;
 
     if (socket && connected) {
       setRefreshing(true);
@@ -191,9 +191,6 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
       </ul>
     </div>
   );
-
-  
 };
 
 export default ParticipantsList;
-

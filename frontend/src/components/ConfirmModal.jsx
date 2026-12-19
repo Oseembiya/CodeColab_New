@@ -2,7 +2,13 @@ import { FaExclamationTriangle } from "react-icons/fa";
 
 // A yes/no dialog for actions that affect other people (ending a session,
 // abandoning a challenge). Clicking outside the dialog counts as "cancel".
-const ConfirmModal = ({ title = "Confirm Action", message, confirmLabel, onConfirm, onCancel }) => {
+const ConfirmModal = ({
+  title = "Confirm Action",
+  message,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}) => {
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>

@@ -7,9 +7,15 @@ import { apiClient } from "../utils/api";
 vi.mock("./Auth", () => ({ useAuth: vi.fn() }));
 vi.mock("../utils/api", () => ({ apiClient: { get: vi.fn() } }));
 
-const stats = { totalSessions: 2, collaborations: 1, linesOfCode: 30, hoursSpent: 1.5 };
+const stats = {
+  totalSessions: 2,
+  collaborations: 1,
+  linesOfCode: 30,
+  hoursSpent: 1.5,
+};
 
-const renderMetrics = () => renderHook(() => useUserMetrics(), { wrapper: UserMetricsProvider });
+const renderMetrics = () =>
+  renderHook(() => useUserMetrics(), { wrapper: UserMetricsProvider });
 
 beforeEach(() => {
   vi.mocked(apiClient.get).mockReset();
@@ -27,7 +33,9 @@ describe("UserMetricsProvider", () => {
 
   test("signed in: loads the stats from the server", async () => {
     vi.mocked(useAuth).mockReturnValue({ currentUser: { uid: "alice" } });
-    vi.mocked(apiClient.get).mockResolvedValue({ data: { status: "success", data: stats } });
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { status: "success", data: stats },
+    });
 
     const { result } = renderMetrics();
 
@@ -48,18 +56,22 @@ describe("UserMetricsProvider", () => {
         hoursSpent: 0,
         linesOfCode: 0,
         collaborations: 0,
-      })
+      }),
     );
   });
 
   test("refreshMetrics fetches the latest values", async () => {
     vi.mocked(useAuth).mockReturnValue({ currentUser: { uid: "alice" } });
-    vi.mocked(apiClient.get).mockResolvedValue({ data: { status: "success", data: stats } });
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { status: "success", data: stats },
+    });
     const { result } = renderMetrics();
     await waitFor(() => expect(result.current.metrics).toEqual(stats));
 
     const newer = { ...stats, linesOfCode: 31 };
-    vi.mocked(apiClient.get).mockResolvedValue({ data: { status: "success", data: newer } });
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: { status: "success", data: newer },
+    });
     await act(() => result.current.refreshMetrics());
 
     expect(result.current.metrics).toEqual(newer);
@@ -70,7 +82,9 @@ describe("UserMetricsProvider", () => {
     // it handled keeps the expected error out of the test output.
     const handled = (event) => event.preventDefault();
     window.addEventListener("error", handled);
-    expect(() => renderHook(() => useUserMetrics())).toThrow(/UserMetricsProvider/);
+    expect(() => renderHook(() => useUserMetrics())).toThrow(
+      /UserMetricsProvider/,
+    );
     window.removeEventListener("error", handled);
   });
 });

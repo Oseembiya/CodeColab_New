@@ -14,7 +14,7 @@ const renderModal = (props = {}) => {
       onConfirm={onConfirm}
       onCancel={onCancel}
       {...props}
-    />
+    />,
   );
   return { onConfirm, onCancel };
 };
@@ -22,14 +22,20 @@ const renderModal = (props = {}) => {
 describe("ConfirmModal", () => {
   test("shows the title, message and confirm label", () => {
     renderModal();
-    expect(screen.getByRole("heading", { name: /end session\?/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /end session\?/i }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Everyone will be sent back.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "End session" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "End session" }),
+    ).toBeInTheDocument();
   });
 
   test("has a default title", () => {
     renderModal({ title: undefined });
-    expect(screen.getByRole("heading", { name: /confirm action/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /confirm action/i }),
+    ).toBeInTheDocument();
   });
 
   test("the confirm button confirms", async () => {

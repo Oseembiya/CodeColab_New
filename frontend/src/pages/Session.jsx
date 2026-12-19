@@ -13,16 +13,13 @@ import {
   ChallengeModal,
   ChallengeDetailsModal,
   SettingsPanel,
-} from "../components/Session";
+} from "../components/session";
 import ConfirmModal from "../components/ConfirmModal";
 import "../styles/pages/Session.css";
 import { toast } from "react-hot-toast";
 import { API_BASE_URL } from "../utils/api";
 import VideoChat from "../components/VideoChat";
-import {
-  isVideoChatActive,
-  setVideoChatActive,
-} from "../utils/videoChatState";
+import { isVideoChatActive, setVideoChatActive } from "../utils/videoChatState";
 
 // Pre-defined coding challenges (static data, so it lives outside the component)
 const predefinedChallenges = [
@@ -81,7 +78,7 @@ const selfParticipant = (user) => ({
 });
 
 // Main Session Component
-const SessionRefactored = () => {
+const Session = () => {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const { currentUser } = useAuth();
@@ -138,12 +135,11 @@ const SessionRefactored = () => {
 
   // Check for active video chat on mount and when sessionId changes
   useEffect(() => {
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       // Check if video chat is active for this session
       setShowVideoChat(isVideoChatActive(sessionId));
     }
   }, [sessionId]);
-
 
   // The session id joined over REST. The socket room is joined only after
   // that, because the server lets only participants (in the database) in.
@@ -162,16 +158,6 @@ const SessionRefactored = () => {
       // Challenge code may already have been loaded from localStorage
       const alreadyLoadedCode =
         sessionStorage.getItem(`code_loaded_${sessionId}`) === "true";
-
-      if (sessionId === "new") {
-        // Standalone mode: no session to join
-        if (!alreadyLoadedCode) {
-          setCode(DEFAULT_CODE);
-          setLanguage("javascript");
-        }
-        setParticipants([selfParticipant(currentUser)]);
-        return;
-      }
 
       try {
         const sessionData = await joinSession(sessionId);
@@ -196,7 +182,7 @@ const SessionRefactored = () => {
         if (!isUnmountingRef.current) {
           // e.g. 403 private session without its code, 410 session ended
           toast.error(
-            error.response?.data?.message || "Could not join this session"
+            error.response?.data?.message || "Could not join this session",
           );
           navigate("/sessions");
         }
@@ -214,13 +200,13 @@ const SessionRefactored = () => {
   //    goes false -> true) because the server forgets rooms on disconnect.
   useEffect(() => {
     if (!socket || !connected || !currentUser) return;
-    if (!sessionId || sessionId === "new" || joinedSessionId !== sessionId) {
+    if (!sessionId || joinedSessionId !== sessionId) {
       return;
     }
 
     // Show at least ourselves until the server sends the real list.
     setParticipants((prev) =>
-      prev.length ? prev : [selfParticipant(currentUser)]
+      prev.length ? prev : [selfParticipant(currentUser)],
     );
     authenticate({
       sessionId,
@@ -229,13 +215,20 @@ const SessionRefactored = () => {
         photoURL: currentUser.photoURL,
       },
     });
-  }, [socket, connected, currentUser, sessionId, joinedSessionId, authenticate]);
+  }, [
+    socket,
+    connected,
+    currentUser,
+    sessionId,
+    joinedSessionId,
+    authenticate,
+  ]);
 
   // 3) Live updates from the room. The handlers are named so the cleanup
   //    removes exactly these listeners: socket.off("event") on its own would
   //    also remove every other component's listener for that event.
   useEffect(() => {
-    if (!socket || !sessionId || sessionId === "new") return;
+    if (!socket || !sessionId) return;
 
     const handleCodeUpdate = (data) => {
       if (data.sessionId !== sessionId) return;
@@ -291,7 +284,7 @@ const SessionRefactored = () => {
       toast.success("Session ended");
       navigate("/sessions"); // where its card now shows "Completed"
     } else {
-      navigate("/session/new");
+      navigate("/standalone-editor");
     }
   };
 
@@ -311,12 +304,12 @@ const SessionRefactored = () => {
     }
 
     // Store code in session context to persist between view switches
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       updateSessionCode(sessionId, value, language);
     }
 
-    // Only send updates in collaborative mode
-    if (socket && connected && sessionId !== "new") {
+    // Send the edit to the other participants
+    if (socket && connected) {
       socket.emit("code-change", {
         sessionId,
         content: value,
@@ -330,12 +323,12 @@ const SessionRefactored = () => {
     setLanguage(newLanguage);
 
     // Update language in session context
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       updateSessionCode(sessionId, code, newLanguage);
     }
 
-    // Only notify others in collaborative mode
-    if (socket && connected && sessionId !== "new") {
+    // Tell the other participants
+    if (socket && connected) {
       socket.emit("language-change", { sessionId, language: newLanguage });
     }
   };
@@ -372,7 +365,7 @@ const SessionRefactored = () => {
       if (result.status && result.status.id !== 3) {
         // Not Accepted
         setOutput(
-          `Error: ${result.status.description}\n${result.stderr || ""}`
+          `Error: ${result.status.description}\n${result.stderr || ""}`,
         );
       } else {
         setOutput(result.stdout || "Code executed successfully (no output)");
@@ -496,7 +489,7 @@ const SessionRefactored = () => {
     const a = document.createElement("a");
     a.href = url;
     a.download = `codecolab-${sessionId.substring(0, 8)}.${getFileExtension(
-      language
+      language,
     )}`;
     document.body.appendChild(a);
     a.click();
@@ -539,7 +532,7 @@ const SessionRefactored = () => {
       const deltaY = startDragYRef.current - e.clientY;
       const newHeight = Math.max(
         50,
-        Math.min(600, startHeightRef.current + deltaY)
+        Math.min(600, startHeightRef.current + deltaY),
       );
       setOutputHeight(newHeight);
     });
@@ -597,13 +590,11 @@ const SessionRefactored = () => {
           // Also load the saved code if available
           const savedCode = localStorage.getItem(`challenge_code_${sessionId}`);
           if (savedCode) {
-            console.log("Loading saved challenge code from localStorage");
             setCode(savedCode);
             // Set a flag to prevent other initialization from overwriting this code
             sessionStorage.setItem(`code_loaded_${sessionId}`, "true");
           } else if (parsedChallenge.starterCode) {
             // Fallback to starter code if no saved code exists
-            console.log("Loading challenge starter code");
             setCode(parsedChallenge.starterCode);
             // Set a flag to prevent other initialization from overwriting this code
             sessionStorage.setItem(`code_loaded_${sessionId}`, "true");
@@ -645,18 +636,18 @@ const SessionRefactored = () => {
       // Save both challenge and code to localStorage with session ID
       localStorage.setItem(
         `challenge_${sessionId}`,
-        JSON.stringify(currentChallenge)
+        JSON.stringify(currentChallenge),
       );
       localStorage.setItem(
         `challenge_code_${sessionId}`,
-        currentChallenge.starterCode
+        currentChallenge.starterCode,
       );
 
       // Set the session storage flag to prevent other init code from overwriting
       sessionStorage.setItem(`code_loaded_${sessionId}`, "true");
 
-      // If in collaborative mode, share with others
-      if (socket && connected && sessionId !== "new") {
+      // Share it with the other participants
+      if (socket && connected) {
         // Send code update with challenge metadata
         socket.emit("code-change", {
           sessionId,
@@ -698,7 +689,7 @@ const SessionRefactored = () => {
   // Handlers are named so that cleanup removes only *these* listeners:
   // socket.off("event") with no handler would remove everyone's listeners.
   useEffect(() => {
-    if (!socket || sessionId === "new") return;
+    if (!socket) return;
 
     const handleChallengeSelected = (data) => {
       if (data.sessionId !== sessionId) return;
@@ -711,11 +702,11 @@ const SessionRefactored = () => {
         // Save both challenge and code to localStorage
         localStorage.setItem(
           `challenge_${sessionId}`,
-          JSON.stringify(data.challenge)
+          JSON.stringify(data.challenge),
         );
         localStorage.setItem(
           `challenge_code_${sessionId}`,
-          data.challenge.starterCode
+          data.challenge.starterCode,
         );
       }
     };
@@ -786,25 +777,19 @@ const SessionRefactored = () => {
 
       {/* Main content area */}
       <div
-        className={`session-content ${
-          isFullscreen ? "fullscreen-content" : ""
-        } ${sessionId === "new" ? "standalone-mode" : ""}`}
+        className={`session-content ${isFullscreen ? "fullscreen-content" : ""}`}
       >
-        {/* Sidebar with participants - only show in collaborative mode */}
-        {sessionId !== "new" && (
-          <div className={`session-sidebar ${isFullscreen ? "hidden" : ""}`}>
-            <ParticipantsList
-              participants={participants}
-              currentUserId={currentUser?.uid}
-            />
-          </div>
-        )}
+        {/* Sidebar with participants */}
+        <div className={`session-sidebar ${isFullscreen ? "hidden" : ""}`}>
+          <ParticipantsList
+            participants={participants}
+            currentUserId={currentUser?.uid}
+          />
+        </div>
 
-        {/* Editor area - adjust width when in standalone mode */}
+        {/* Editor area */}
         <div
-          className={`editor-area ${isFullscreen ? "fullscreen-editor" : ""} ${
-            sessionId === "new" ? "standalone-mode" : ""
-          }`}
+          className={`editor-area ${isFullscreen ? "fullscreen-editor" : ""}`}
         >
           {/* Editor toolbar */}
           <EditorToolbar
@@ -814,7 +799,6 @@ const SessionRefactored = () => {
             setShowEditorTools={setShowEditorTools}
             currentChallenge={currentChallenge}
             setShowChallengeDetailsModal={setShowChallengeDetailsModal}
-            sessionId={sessionId}
             handleChallengeButtonClick={handleChallengeButtonClick}
             handleRunCode={handleRunCode}
             isRunning={isRunning}
@@ -931,7 +915,7 @@ const SessionRefactored = () => {
         )}
 
         {/* Video chat component */}
-        {showVideoChat && sessionId !== "new" && (
+        {showVideoChat && (
           <div
             className={`video-chat-wrapper ${
               isFullscreen ? "fullscreen-minimized" : ""
@@ -949,4 +933,4 @@ const SessionRefactored = () => {
   );
 };
 
-export default SessionRefactored;
+export default Session;

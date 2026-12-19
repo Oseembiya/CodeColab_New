@@ -334,24 +334,11 @@
     height: 100%;
   }
 
-  .canvas-area {
-    padding: var(--spacing-sm);
-  }
-
   .toolbar {
     padding: var(--spacing-xs);
     gap: var(--spacing-xs);
     flex-wrap: wrap;
     justify-content: center;
-  }
-
-  .tool-group {
-    margin-bottom: var(--spacing-xs);
-  }
-
-  .color-picker input {
-    width: 24px;
-    height: 24px;
   }
 
   .tool-button {
@@ -367,10 +354,6 @@
   .editor-link {
     padding: var(--spacing-xs) var(--spacing-sm);
     font-size: var(--text-sm);
-  }
-
-  .whiteboard-panel {
-    width: 250px;
   }
 }
 
@@ -393,23 +376,13 @@
     gap: var(--spacing-xs);
   }
 
-  .whiteboard-panel {
-    width: 200px;
-    right: var(--spacing-xs);
-    bottom: var(--spacing-xs);
-  }
-
   .toolbar {
     height: auto;
     padding: var(--spacing-xs);
   }
-
-  .color-options {
-    grid-template-columns: repeat(4, 1fr);
-  }
 }
 
-/* Add styling for video chat */
+/* Video chat window */
 .video-chat-wrapper {
   position: fixed;
   bottom: 20px;

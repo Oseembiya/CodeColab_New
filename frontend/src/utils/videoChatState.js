@@ -7,7 +7,7 @@ export const isVideoChatActive = (sessionId) =>
   localStorage.getItem(VIDEO_CHAT_KEY) === sessionId;
 
 export const setVideoChatActive = (sessionId) => {
-  if (sessionId && sessionId !== "new") {
+  if (sessionId) {
     localStorage.setItem(VIDEO_CHAT_KEY, sessionId);
     return true;
   }

@@ -99,7 +99,7 @@ export const SocketProvider = ({ children }) => {
       if (!socket || !connected) return;
       socket.emit("authenticate", data);
     },
-    [socket, connected]
+    [socket, connected],
   );
 
   const isAuthenticated = useCallback(() => authenticatedRef.current, []);
@@ -110,7 +110,7 @@ export const SocketProvider = ({ children }) => {
       socket.emit("get-users", { sessionId });
       return true;
     },
-    [socket, connected]
+    [socket, connected],
   );
 
   // Ask the server which socket a user is connected on (or null).
@@ -123,7 +123,7 @@ export const SocketProvider = ({ children }) => {
         });
       });
     },
-    [socket]
+    [socket],
   );
 
   const value = {

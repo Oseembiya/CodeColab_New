@@ -39,8 +39,8 @@
   --z-sidebar: 200;
 
   /* Shadows */
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-md:
+    0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
 }
 
 * {
@@ -86,26 +86,7 @@ input {
   background: var(--text-color-secondary); /* Slightly lighter on hover */
 }
 
-/* Loading spinner */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100vh;
-  background-color: var(--background-color);
-}
-
-.loading-spinner {
-  width: 50px;
-  height: 50px;
-  border: 4px solid rgba(255, 255, 255, 0.1);
-  border-radius: 50%;
-  border-top-color: var(--secondary-color);
-  animation: spin 1s ease-in-out infinite;
-  margin-bottom: var(--spacing-md);
-}
-
+/* Shared animation: one full turn (refresh icons, video loader) */
 @keyframes spin {
   to {
     transform: rotate(360deg);

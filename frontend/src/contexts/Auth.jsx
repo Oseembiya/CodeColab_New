@@ -95,7 +95,10 @@ export const AuthProvider = ({ children }) => {
 
       // Update user profile in Auth. photoURL only when there is one: Firebase
       // expects a string, and the Auth emulator rejects null outright.
-      await updateProfile(user, photoURL ? { displayName, photoURL } : { displayName });
+      await updateProfile(
+        user,
+        photoURL ? { displayName, photoURL } : { displayName },
+      );
 
       // Create user document in Firestore
       await setDoc(doc(db, "users", user.uid), {
@@ -148,7 +151,7 @@ export const AuthProvider = ({ children }) => {
       try {
         const methods = await fetchSignInMethodsForEmail(auth, email).catch(
           (e) => {
-            console.log("Error fetching sign-in methods:", e);
+            console.error("Error fetching sign-in methods:", e);
             return [];
           },
         );

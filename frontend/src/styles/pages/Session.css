@@ -163,7 +163,9 @@
   border-right: 1px solid var(--line-color);
   padding: var(--spacing-md);
   overflow-y: auto;
-  transition: opacity 0.3s ease, transform 0.3s ease;
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease;
 }
 
 .session-sidebar.hidden {
@@ -265,7 +267,9 @@
   border-radius: var(--radius-sm);
   color: var(--text-color);
   cursor: pointer;
-  transition: background-color 0.2s, color 0.2s;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
 }
 
 .fullscreen-button:hover,
@@ -312,7 +316,9 @@
   border-radius: var(--radius-sm);
   color: var(--text-color);
   cursor: pointer;
-  transition: background-color 0.2s, color 0.2s;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
   font-size: var(--text-base);
 }
 
@@ -618,46 +624,7 @@
   background-color: #8a60d2;
 }
 
-/* Active Challenge Display */
-.active-challenge {
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-  width: 350px;
-  background-color: var(--background-color);
-  border: 1px solid var(--line-color);
-  border-left: 3px solid var(--secondary-color);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
-  z-index: 100;
-  overflow: hidden;
-}
-
-.challenge-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background-color: rgba(117, 74, 191, 0.1);
-  border-bottom: 1px solid var(--line-color);
-}
-
-.challenge-title {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.challenge-title h3 {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 500;
-}
-
-.challenge-title svg {
-  color: var(--secondary-color);
-}
-
+/* Challenge difficulty */
 .difficulty-badge {
   font-size: var(--text-xs);
   padding: 2px 6px;
@@ -680,43 +647,6 @@
 .difficulty-badge.hard {
   background-color: rgba(255, 82, 82, 0.2);
   color: #ff5252;
-}
-
-.close-challenge {
-  background: transparent;
-  border: none;
-  color: var(--text-color);
-  cursor: pointer;
-  font-size: var(--text-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.7;
-}
-
-.close-challenge:hover {
-  opacity: 1;
-}
-
-.challenge-description {
-  padding: var(--spacing-md);
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.challenge-description p {
-  margin: 0;
-  line-height: 1.5;
-  white-space: pre-line;
-}
-
-.challenge-footer {
-  padding: var(--spacing-xs) var(--spacing-md);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  border-top: 1px solid var(--line-color);
-  background-color: rgba(117, 74, 191, 0.05);
-  text-align: center;
 }
 
 /* Editor Container */
@@ -890,79 +820,6 @@
   background-color: var(--background-color);
 }
 
-/* Video Panel */
-.video-panel {
-  position: fixed;
-  bottom: var(--spacing-md);
-  right: var(--spacing-md);
-  width: 300px;
-  background-color: var(--hover-color);
-  border: 1px solid var(--line-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  box-shadow: var(--shadow-md);
-  z-index: var(--z-modal);
-}
-
-.video-panel-placeholder {
-  height: 200px;
-  display: flex;
-  flex-direction: column;
-}
-
-.video-header {
-  padding: var(--spacing-xs) var(--spacing-md);
-  border-bottom: 1px solid var(--line-color);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.video-header h3 {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.video-content {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--background-color);
-  padding: var(--spacing-md);
-}
-
-.video-toggle {
-  width: 100%;
-  padding: var(--spacing-xs);
-  background-color: var(--hover-color);
-  border: none;
-  border-top: 1px solid var(--line-color);
-  color: var(--text-color);
-  cursor: pointer;
-}
-
-.video-toggle:hover {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-.video-show-button {
-  position: fixed;
-  bottom: var(--spacing-md);
-  right: var(--spacing-md);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-md);
-  background-color: var(--secondary-color);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: white;
-  font-weight: 500;
-  cursor: pointer;
-  z-index: var(--z-modal);
-}
-
 /* Settings Panel */
 .settings-overlay {
   position: fixed;
@@ -1050,10 +907,6 @@
 
   .session-sidebar.show {
     display: block;
-  }
-
-  .sidebar-toggle-button {
-    display: flex !important;
   }
 
   .editor-toolbar {
@@ -1181,7 +1034,7 @@
   }
 }
 
-/* Add this at the appropriate location in your CSS */
+/* While the output panel is being resized */
 body.resizing {
   cursor: ns-resize !important;
   user-select: none;
@@ -1193,12 +1046,6 @@ body.resizing * {
 
 body.resizing .output-resize-handle {
   pointer-events: auto;
-}
-
-.challenge-instruction {
-  font-style: italic;
-  font-weight: 500;
-  color: var(--secondary-color);
 }
 
 .modal {

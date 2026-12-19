@@ -6,15 +6,15 @@ import { UserMetricsProvider } from "./contexts/UserMetrics";
 import { useAuth } from "./contexts/Auth";
 import { Toaster } from "react-hot-toast";
 import Sidebar from "./components/layout/Sidebar";
-import Dashboard from "./pages/dashboard";
-import Auth from "./pages/login";
-import Demo from "./pages/demo";
-import Profile from "./pages/profile";
-import Session from "./pages/SessionRefactored";
-import Whiteboard from "./pages/whiteboard";
-import StandaloneEditor from "./pages/standaloneEditor";
-import StandaloneWhiteboard from "./pages/standaloneWhiteboard";
-import LiveSessions from "./pages/liveSessions";
+import Dashboard from "./pages/Dashboard";
+import Login from "./pages/Login";
+import Demo from "./pages/Demo";
+import Profile from "./pages/Profile";
+import Session from "./pages/Session";
+import Whiteboard from "./pages/Whiteboard";
+import StandaloneEditor from "./pages/StandaloneEditor";
+import StandaloneWhiteboard from "./pages/StandaloneWhiteboard";
+import LiveSessions from "./pages/LiveSessions";
 
 // Protected route component
 const ProtectedRoute = ({ children }) => {
@@ -41,7 +41,7 @@ const publicRoutes = [
   { path: "/standalone-whiteboard", element: <StandaloneWhiteboard /> },
 ];
 
-// Define legacy redirects
+// Old addresses, kept so bookmarks still work
 const legacyRedirects = [
   { from: "/session/new", to: "/standalone-editor" },
   { from: "/whiteboard/new", to: "/standalone-whiteboard" },
@@ -91,7 +91,7 @@ function App() {
                     currentUser ? (
                       <Navigate to="/dashboard" replace />
                     ) : (
-                      <Auth />
+                      <Login />
                     )
                   }
                 />

@@ -35,7 +35,7 @@ export const SessionProvider = ({ children }) => {
   // which lets socket listeners depend on it without re-subscribing.
   const updateSessionCode = useCallback(
     (sessionId, code, language = "javascript") => {
-      if (!sessionId || sessionId === "new") return;
+      if (!sessionId) return;
 
       setSessionCodeState((prevState) => ({
         ...prevState,
@@ -46,7 +46,7 @@ export const SessionProvider = ({ children }) => {
         },
       }));
     },
-    []
+    [],
   );
 
   // Code kept from earlier in this tab, or null if there is none. Returning
@@ -58,9 +58,7 @@ export const SessionProvider = ({ children }) => {
   // Show a session as ended in both lists (so its card says "Completed").
   const markSessionEnded = useCallback((sessionId) => {
     const markEnded = (list) =>
-      list.map((s) =>
-        s.id === sessionId ? { ...s, status: "ended" } : s
-      );
+      list.map((s) => (s.id === sessionId ? { ...s, status: "ended" } : s));
     setSessions(markEnded);
     setPublicSessions(markEnded);
   }, []);
@@ -173,13 +171,6 @@ export const SessionProvider = ({ children }) => {
   // Join an existing session. `code` is only needed to join a private
   // session you are not in yet.
   const joinSession = async (sessionId, code) => {
-    // If sessionId is 'new', this is standalone mode - we don't create or join any session
-    if (sessionId === "new") {
-      // We don't need to create or track a standalone session
-      // In standalone mode, the components manage their state locally
-      return null;
-    }
-
     if (!currentUser) {
       throw new Error("You must be logged in to join a session");
     }
@@ -187,7 +178,7 @@ export const SessionProvider = ({ children }) => {
     try {
       const response = await apiClient.post(
         `/api/sessions/${sessionId}/join`,
-        code ? { code } : {}
+        code ? { code } : {},
       );
 
       if (response.data.status === "success") {
@@ -262,14 +253,9 @@ export const SessionProvider = ({ children }) => {
     }
   };
 
-  // Check if we're in standalone mode
-  const isStandaloneMode = (sessionId) => {
-    return sessionId === "new";
-  };
-
   // Check if the current user is the session owner
   const isSessionOwner = (sessionId) => {
-    if (!currentUser || !sessionId || sessionId === "new") return false;
+    if (!currentUser || !sessionId) return false;
 
     // The session we are in has the full data; otherwise use the list.
     const session =
@@ -281,12 +267,12 @@ export const SessionProvider = ({ children }) => {
 
   // End a session (mark as inactive)
   const endSession = async (sessionId) => {
-    if (!currentUser || !sessionId || sessionId === "new") return false;
+    if (!currentUser || !sessionId) return false;
 
     try {
       const response = await apiClient.post(
         `/api/sessions/${sessionId}/end`,
-        {}
+        {},
       );
 
       if (response.data.status === "success") {
@@ -321,25 +307,20 @@ export const SessionProvider = ({ children }) => {
     publicSessions, // public sessions (active and ended), for Live Sessions
     currentSession,
     loading,
-    allSessionsLoading: publicSessionsLoading, // Renamed for clarity
+    allSessionsLoading: publicSessionsLoading,
     createSession,
     joinSession,
     leaveSession,
     refreshSessions,
     refreshAllSessions,
-    isStandaloneMode,
     isSessionOwner,
     endSession,
     exitCollaboration,
-    // Add the new code state functions
     updateSessionCode,
     getSessionCode,
-    sessionCodeState,
   };
 
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
   );
 };
-
-export default SessionContext;

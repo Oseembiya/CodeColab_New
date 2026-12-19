@@ -83,7 +83,9 @@ const Profile = () => {
       let initialJoinDate = "N/A";
       if (currentUser.metadata && currentUser.metadata.creationTime) {
         try {
-          initialJoinDate = new Date(currentUser.metadata.creationTime).toLocaleDateString("en-US", {
+          initialJoinDate = new Date(
+            currentUser.metadata.creationTime,
+          ).toLocaleDateString("en-US", {
             year: "numeric",
             month: "long",
             day: "numeric",
@@ -92,11 +94,13 @@ const Profile = () => {
           // If date parsing fails, keep "N/A"
         }
       }
-      
+
       // Try to get cached bio from localStorage for instant display
       const cachedBio = localStorage.getItem(`profile_bio_${currentUser.uid}`);
-      const cachedJoinDate = localStorage.getItem(`profile_joinDate_${currentUser.uid}`);
-      
+      const cachedJoinDate = localStorage.getItem(
+        `profile_joinDate_${currentUser.uid}`,
+      );
+
       // Set initial profile data from currentUser immediately for instant display
       setProfile((prev) => ({
         ...prev,
@@ -106,13 +110,13 @@ const Profile = () => {
         bio: cachedBio || "", // Use cached bio if available
         joinDate: cachedJoinDate || initialJoinDate, // Use cached join date if available
       }));
-      
+
       // Preload the profile image
       if (currentUser.photoURL) {
         const img = new Image();
         img.src = currentUser.photoURL;
       }
-      
+
       fetchUserProfile();
       fetchUserMetrics();
     }
@@ -169,7 +173,7 @@ const Profile = () => {
         : "N/A";
 
       const bio = userData.bio || "";
-      
+
       // Cache bio and join date in localStorage for instant display on next visit
       if (bio) {
         localStorage.setItem(`profile_bio_${currentUser.uid}`, bio);
@@ -329,7 +333,7 @@ const Profile = () => {
         const storageRef = ref(storage, `profile_images/${currentUser.uid}`);
         const uploadTask = uploadBytesResumable(
           storageRef,
-          formData.newProfileImage
+          formData.newProfileImage,
         );
 
         // Monitor upload progress
@@ -345,7 +349,7 @@ const Profile = () => {
           (error) => {
             toast.error("Failed to upload profile image", { id: savingToast });
             throw error;
-          }
+          },
         );
 
         // Wait for upload to complete

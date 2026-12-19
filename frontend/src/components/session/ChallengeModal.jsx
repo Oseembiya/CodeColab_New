@@ -26,7 +26,7 @@ const ChallengeModal = ({
               value={currentChallenge?.id || ""}
               onChange={(e) => {
                 const selectedChallenge = challenges.find(
-                  (c) => c.id === e.target.value
+                  (c) => c.id === e.target.value,
                 );
                 if (selectedChallenge) {
                   setCurrentChallenge(selectedChallenge);

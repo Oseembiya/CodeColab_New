@@ -11,7 +11,7 @@ import {
   FaList,
   FaSync,
   FaSearch,
-  FaUserPlus, 
+  FaUserPlus,
 } from "react-icons/fa";
 import { useSession } from "../contexts/Session";
 import { LANGUAGES, languageLabel } from "../utils/languages";
@@ -57,8 +57,8 @@ const SessionCard = ({ session, onJoin }) => {
     session.status === "ended"
       ? "Completed"
       : isLocked
-      ? "Private Session"
-      : "Join Session";
+        ? "Private Session"
+        : "Join Session";
 
   // Helper function to get participant count
   const getParticipantCount = () => {
@@ -123,8 +123,8 @@ const SessionCard = ({ session, onJoin }) => {
             session.status === "ended"
               ? "This session has ended"
               : isLocked
-              ? "Private sessions require a code to join. Use 'Join with Code' button above."
-              : "Join this session"
+                ? "Private sessions require a code to join. Use 'Join with Code' button above."
+                : "Join this session"
           }
         >
           {buttonText}
@@ -411,7 +411,7 @@ const LiveSessions = () => {
           (session.description &&
             session.description
               .toLowerCase()
-              .includes(searchQuery.toLowerCase()))
+              .includes(searchQuery.toLowerCase())),
       );
     }
 
@@ -424,7 +424,7 @@ const LiveSessions = () => {
     // Apply language filter (the server stores normalised ids, e.g. "cpp")
     if (languageFilter !== ALL_LANGUAGES) {
       filtered = filtered.filter(
-        (session) => session.language === languageFilter
+        (session) => session.language === languageFilter,
       );
     }
 
@@ -445,7 +445,7 @@ const LiveSessions = () => {
       }
 
       filtered = filtered.filter(
-        (session) => new Date(session.createdAt) >= timeThreshold
+        (session) => new Date(session.createdAt) >= timeThreshold,
       );
     }
 
@@ -486,7 +486,7 @@ const LiveSessions = () => {
       console.error("Failed to join session:", error);
       // e.g. 410: it ended since the list was loaded. Say so and refresh.
       toast.error(
-        error.response?.data?.message || "Could not join this session"
+        error.response?.data?.message || "Could not join this session",
       );
       handleRefresh();
     }
@@ -508,7 +508,7 @@ const LiveSessions = () => {
 
       // Get the session details including the join code
       const { data: sessionDetails } = await apiClient.get(
-        `/api/sessions/${sessionId}`
+        `/api/sessions/${sessionId}`,
       );
       if (sessionDetails.data?.sessionCode && onSessionCreated) {
         onSessionCreated(sessionDetails.data.sessionCode, sessionId);
@@ -543,7 +543,7 @@ const LiveSessions = () => {
       console.error("Failed to join private session:", error);
       toast.error(
         error.response?.data?.message ||
-          "Failed to join session. The code may be invalid or the session has ended."
+          "Failed to join session. The code may be invalid or the session has ended.",
       );
     }
   };
@@ -553,7 +553,7 @@ const LiveSessions = () => {
   const resolveSessionCode = async (code) => {
     try {
       const { data } = await publicApiClient.get(
-        `/api/sessions/code/${encodeURIComponent(code)}`
+        `/api/sessions/code/${encodeURIComponent(code)}`,
       );
       return data.data?.sessionId || null;
     } catch (error) {
@@ -586,7 +586,12 @@ const LiveSessions = () => {
             onClick={handleRefresh}
             disabled={userSessionsLoading || allSessionsLoading}
           >
-            <FaSync className={userSessionsLoading || allSessionsLoading ? "rotating" : ""} /> Refresh
+            <FaSync
+              className={
+                userSessionsLoading || allSessionsLoading ? "rotating" : ""
+              }
+            />{" "}
+            Refresh
           </button>
         </div>
         <div className="action-buttons">

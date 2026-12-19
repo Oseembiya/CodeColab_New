@@ -126,7 +126,7 @@ const StandaloneEditor = () => {
       if (result.status.id !== 3) {
         // Not Accepted
         setOutput(
-          `Error: ${result.status.description}\n${result.stderr || ""}`
+          `Error: ${result.status.description}\n${result.stderr || ""}`,
         );
       } else {
         setOutput(result.stdout || "Code executed successfully (no output)");
@@ -288,7 +288,7 @@ const StandaloneEditor = () => {
       const deltaY = startDragYRef.current - e.clientY;
       const newHeight = Math.max(
         50,
-        Math.min(600, startHeightRef.current + deltaY)
+        Math.min(600, startHeightRef.current + deltaY),
       );
       setOutputHeight(newHeight);
     });

@@ -68,5 +68,3 @@ export const UserMetricsProvider = ({ children }) => {
     </UserMetricsContext.Provider>
   );
 };
-
-export default UserMetricsContext;

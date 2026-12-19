@@ -18,7 +18,6 @@ import "../styles/components/VideoChat.css";
 let localPeerJSServerChecked = false;
 let localPeerJSServerAvailable = false;
 
-
 const VideoChat = ({ sessionId, participants, onClose }) => {
   const { socket, connected } = useSocket();
   const { currentUser } = useAuth();
@@ -43,7 +42,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
   // Save video chat state to localStorage on mount
   useEffect(() => {
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       // Store active video chat session id in localStorage
       localStorage.setItem(VIDEO_CHAT_KEY, sessionId);
 
@@ -115,12 +114,9 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
               signal: AbortSignal.timeout(1000),
             });
             localPeerJSServerAvailable = true;
-            console.log("Local PeerJS server available");
-          } catch (e) {
+          } catch {
+            // Not running: use the PeerJS cloud server instead
             localPeerJSServerAvailable = false;
-            console.log(
-              "Local PeerJS server not available, using cloud server"
-            );
           } finally {
             localPeerJSServerChecked = true;
           }
@@ -138,13 +134,12 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
         const randomId = Math.random().toString(36).substring(2, 8);
         const peer = new Peer(
           `${currentUser.uid}-${sessionId}-${randomId}`,
-          peerOptions
+          peerOptions,
         );
         myPeer.current = peer;
 
         // Handle peer open event (successfully connected to signaling server)
         peer.on("open", (id) => {
-          console.log("My peer ID is:", id);
           myPeerId.current = id;
           setConnecting(false);
           setError(null);
@@ -177,7 +172,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
             err.type === "server-error"
           ) {
             setError(
-              `Connection error: ${err.type}. Attempting to reconnect...`
+              `Connection error: ${err.type}. Attempting to reconnect...`,
             );
 
             // Clear any existing reconnect timers
@@ -186,7 +181,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
             // Set a reconnect timer with exponential backoff
             const backoffTime = Math.min(
               1000 * Math.pow(2, reconnectAttempt),
-              30000
+              30000,
             );
             reconnectTimer = setTimeout(() => {
               setReconnectAttempt((prev) => prev + 1);
@@ -234,7 +229,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
             // Only add the stream if we don't already have one for this user.
             // Checking inside the updater always sees the latest state.
             setStreams((prev) =>
-              prev[callerId] ? prev : { ...prev, [callerId]: remoteStream }
+              prev[callerId] ? prev : { ...prev, [callerId]: remoteStream },
             );
           });
 
@@ -345,7 +340,6 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
     // Reinitialize peer when reconnect attempt changes
     if (reconnectAttempt > 0) {
-      console.log(`Reconnection attempt #${reconnectAttempt}`);
       initPeer();
     }
 
@@ -403,7 +397,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
       call.on("stream", (remoteStream) => {
         // Only add the stream if we don't already have one for this user.
         setStreams((prev) =>
-          prev[userId] ? prev : { ...prev, [userId]: remoteStream }
+          prev[userId] ? prev : { ...prev, [userId]: remoteStream },
         );
       });
 
@@ -600,4 +594,3 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 };
 
 export default VideoChat;
-

@@ -13,10 +13,6 @@ const SessionHeader = ({
 }) => {
   // Get the title to display
   const getDisplayTitle = () => {
-    if (sessionId === "new") {
-      return "Standalone Editor";
-    }
-
     // Check if currentSession exists and has a name/title property
     let sessionTitle = "Session: " + sessionId.substring(0, 8);
 
@@ -41,32 +37,20 @@ const SessionHeader = ({
         <h1>{getDisplayTitle()}</h1>
         <div className="connection-status">
           <span
-            className={`status-indicator ${
-              sessionId === "new"
-                ? "standalone"
-                : connected
-                ? "connected"
-                : "disconnected"
-            }`}
+            className={`status-indicator ${connected ? "connected" : "disconnected"}`}
           ></span>
-          {sessionId === "new"
-            ? "Standalone Mode"
-            : connected
-            ? "Connected"
-            : "Disconnected"}
+          {connected ? "Connected" : "Disconnected"}
         </div>
       </div>
 
       <div className="header-right">
-        {sessionId !== "new" && (
-          <button
-            className="exit-collab-button"
-            onClick={handleExitCollaboration}
-            title="Exit collaboration and work in standalone mode"
-          >
-            Exit Collaboration
-          </button>
-        )}
+        <button
+          className="exit-collab-button"
+          onClick={handleExitCollaboration}
+          title="Exit collaboration and work in standalone mode"
+        >
+          Exit Collaboration
+        </button>
         <Link to={`/whiteboard/${sessionId}`} className="whiteboard-link">
           <FaPencilAlt /> Whiteboard
         </Link>

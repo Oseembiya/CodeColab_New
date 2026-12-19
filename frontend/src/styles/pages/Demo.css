@@ -152,15 +152,6 @@
   color: var(--secondary-color);
 }
 
-.cta-tagline {
-  text-align: center;
-  font-style: italic;
-  color: var(--text-color-secondary);
-  font-size: 0.9rem !important;
-  margin-top: var(--spacing-md) !important;
-  opacity: 0.8;
-}
-
 .demo-footer p {
   color: var(--text-color-secondary);
   font-size: 0.95rem;

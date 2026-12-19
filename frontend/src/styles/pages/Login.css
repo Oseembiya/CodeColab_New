@@ -8,7 +8,7 @@
   position: relative;
 }
 
-/* Remove background animation elements */
+/* No background animation */
 .auth-page::before,
 .auth-page::after {
   display: none;
@@ -24,31 +24,6 @@
   z-index: 1;
 }
 
-.auth-header {
-  text-align: center;
-  margin-bottom: var(--spacing-md);
-}
-
-.auth-header h1 {
-  font-size: 2rem;
-  font-weight: 700;
-  margin-bottom: var(--spacing-xs);
-  color: #ffffff;
-  letter-spacing: 1px;
-  animation: fadeInUp 0.8s ease-out;
-  /* Remove gradient text */
-  background: none;
-  -webkit-text-fill-color: initial;
-  -webkit-background-clip: initial;
-  background-clip: initial;
-}
-
-.auth-header .tagline {
-  font-size: 1rem;
-  color: var(--text-color-secondary);
-  opacity: 0.8;
-}
-
 .auth-card {
   width: 100%;
   max-width: 350px;
@@ -57,7 +32,9 @@
   overflow: hidden;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
   border: 1px solid var(--line-color);
-  animation: fadeIn 0.8s ease, slideUp 0.8s ease;
+  animation:
+    fadeIn 0.8s ease,
+    slideUp 0.8s ease;
 }
 
 .auth-tabs {
@@ -67,92 +44,12 @@
   padding: 2px;
 }
 
-.tab-button {
-  flex: 1;
-  padding: var(--spacing-sm) 0;
-  background: none;
-  border: none;
-  color: var(--text-color);
-  font-size: 1rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
-.tab-button.active {
-  color: var(--secondary-color);
-}
-
-.tab-button.active::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 3px;
-  background: linear-gradient(
-    to right,
-    var(--secondary-color),
-    var(--secondary-light)
-  );
-  border-radius: 3px 3px 0 0;
-  animation: none;
-}
-
-.auth-content {
-  padding: 0;
-}
-
-/* Remove unnecessary container styles from the nested AuthForm */
-.auth-content .login-container,
-.auth-content .signup-container {
-  background: none;
-  padding: 0;
-  box-shadow: none;
-  max-width: none;
-  width: 100%;
-}
-
-.auth-content .signup-form {
-  padding: var(--spacing-md);
-  box-shadow: none;
-  background: none;
-  border-radius: 0;
-}
-
-.auth-content .signup-form h1,
-.auth-content .login-link {
-  display: none; /* Hide redundant elements */
-}
-
-.auth-footer {
-  text-align: center;
-  color: var(--text-color-secondary);
-  font-size: 0.8rem;
-  opacity: 0.6;
-  margin-top: var(--spacing-md);
-}
-
 @keyframes fadeIn {
   from {
     opacity: 0;
   }
   to {
     opacity: 1;
-  }
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -165,12 +62,8 @@
   }
 }
 
-/* Responsive styles - Enhanced */
+/* Responsive styles */
 @media (max-width: 768px) {
-  .auth-header h1 {
-    font-size: 1.8rem;
-  }
-
   .auth-card {
     max-width: 350px;
     margin: 0 auto;
@@ -193,15 +86,6 @@
     gap: 0rem;
   }
 
-  .auth-header h1 {
-    font-size: 1.5rem;
-  }
-
-  .auth-header .tagline {
-    font-size: 0.9rem;
-  }
-
-  .tab-button,
   .auth-tab {
     font-size: 0.9rem;
     padding: var(--spacing-xs) 0;
@@ -239,16 +123,11 @@
 
 /* Small phones */
 @media (max-width: 350px) {
-  .auth-header h1 {
-    font-size: 1.3rem;
-  }
-  .auth-tab,
-  .tab-button {
+  .auth-tab {
     padding: var(--spacing-sm) 0;
   }
 
-  .auth-tab.active::after,
-  .tab-button.active::after {
+  .auth-tab.active::after {
     height: 2px;
   }
 
@@ -443,27 +322,13 @@
 }
 
 /* Provider suggestion for errors */
-.password-recovery-help {
-  margin-top: var(--spacing-sm);
-  font-size: 0.85rem;
-}
 
 .or-divider {
   margin: 0 var(--spacing-xs);
   opacity: 0.7;
 }
 
-/* Add this new style */
-.auth-page-container {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  width: 100%;
-}
-
-/* Add these styles for form groups with password inputs */
+/* Form groups */
 .form-group {
   position: relative;
   margin-bottom: var(--spacing-md);
@@ -475,7 +340,6 @@
   color: var(--text-color);
 }
 
-/* Remove the positioning for left icons */
 .form-group label svg {
   display: none; /* Hide icons in labels */
 }
@@ -545,7 +409,7 @@
   margin-bottom: var(--spacing-md);
 }
 
-/* Remove specific padding for password fields since all inputs now have the same right padding */
+/* Password fields */
 .password-field input {
   padding-left: var(--spacing-md);
 }

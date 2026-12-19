@@ -21,10 +21,7 @@ import {
 } from "react-icons/fa";
 import VideoChat from "../components/VideoChat";
 import ConfirmModal from "../components/ConfirmModal";
-import {
-  isVideoChatActive,
-  setVideoChatActive,
-} from "../utils/videoChatState";
+import { isVideoChatActive, setVideoChatActive } from "../utils/videoChatState";
 import "../styles/pages/Whiteboard.css";
 
 // Extend Fabric.js to better handle object IDs
@@ -79,7 +76,7 @@ const Whiteboard = () => {
 
   // Check if video chat is active for this session on mount
   useEffect(() => {
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       setShowVideoChat(isVideoChatActive(sessionId));
     }
   }, [sessionId]);
@@ -97,7 +94,7 @@ const Whiteboard = () => {
   // Ask the server (or other participants) for the current board.
   // useCallback: a new function only when socket/connection/session change.
   const requestWhiteboardState = useCallback(() => {
-    if (!socket || !connected || sessionId === "new" || isUnmountingRef.current) {
+    if (!socket || !connected || isUnmountingRef.current) {
       return;
     }
     socket.emit("whiteboard-request-state", { sessionId });
@@ -124,12 +121,9 @@ const Whiteboard = () => {
     // Brush colour/width are applied by the "tool" effect below, so changing
     // them does not dispose and rebuild the canvas.
 
-    // Check if we're in standalone mode
-    const standalone = sessionId === "new";
-
-    // Handle drawing events - only send to server in collaborative mode
+    // Send new drawings to the other participants
     canvas.on("path:created", (e) => {
-      if (socket && connected && !standalone) {
+      if (socket && connected) {
         // Ensure path has an ID and user ID
         const path = e.path;
         if (!path.id) {
@@ -148,9 +142,9 @@ const Whiteboard = () => {
       }
     });
 
-    // Handle object modification - only send to server in collaborative mode
+    // Send moved or resized objects to the other participants
     canvas.on("object:modified", (e) => {
-      if (socket && connected && !standalone) {
+      if (socket && connected) {
         // Ensure object has an ID and user ID
         const obj = e.target;
         if (!obj.id) {
@@ -184,7 +178,7 @@ const Whiteboard = () => {
 
     // Wait a short delay to ensure canvas has properly mounted and sized
     setTimeout(() => {
-      if (sessionId !== "new" && socket && connected) {
+      if (socket && connected) {
         requestWhiteboardState();
       }
     }, 500);
@@ -206,18 +200,13 @@ const Whiteboard = () => {
     initialSyncDoneRef.current = false;
 
     const initSession = async () => {
-      if (!sessionId || sessionId === "new") {
-        // Handle standalone mode early
-        sessionInitializedRef.current = true;
-        return;
-      }
+      if (!sessionId) return;
 
       // If we've already initialized this specific collaborative session, don't do it again
       if (sessionInitializedRef.current && currentSession?.id === sessionId) {
         return;
       }
 
-      console.log("Whiteboard: Initializing session:", sessionId);
       sessionInitializedRef.current = true; // Mark as initialized
 
       try {
@@ -226,7 +215,6 @@ const Whiteboard = () => {
 
         if (socket && isMounted) {
           // Check isMounted before using socket
-          console.log("Whiteboard: Setting up socket listeners for", sessionId);
           socket.emit("join-session", sessionId);
 
           if (currentUser) {
@@ -241,7 +229,7 @@ const Whiteboard = () => {
         if (isMounted) {
           // e.g. 403 private session without its code, 410 session ended
           toast.error(
-            error.response?.data?.message || "Could not join this session"
+            error.response?.data?.message || "Could not join this session",
           );
           navigate("/sessions");
         }
@@ -252,7 +240,7 @@ const Whiteboard = () => {
 
     // Setup whiteboard socket listeners
     const setupWhiteboardListeners = () => {
-      if (!socket || !connected || sessionId === "new") return;
+      if (!socket || !connected) return;
 
       // Handler for draw events from other users
       const handleWhiteboardDraw = (data) => {
@@ -290,11 +278,6 @@ const Whiteboard = () => {
           fabricCanvasRef.current &&
           isMounted
         ) {
-          console.log(
-            "Whiteboard: Received update event from user",
-            data.user?.id
-          );
-
           const canvas = fabricCanvasRef.current;
           const objects = canvas.getObjects();
 
@@ -332,10 +315,6 @@ const Whiteboard = () => {
           fabricCanvasRef.current &&
           isMounted
         ) {
-          console.log(
-            "Whiteboard: Received clear event from user",
-            data.user?.id
-          );
           fabricCanvasRef.current.clear();
           fabricCanvasRef.current.setBackgroundColor("#000000", () => {
             fabricCanvasRef.current.requestRenderAll();
@@ -353,13 +332,6 @@ const Whiteboard = () => {
           Array.isArray(data.objects) &&
           data.objects.length > 0
         ) {
-          console.log(
-            "Whiteboard: Received initial state with",
-            data.objects.length,
-            "objects",
-            data.source || ""
-          );
-
           // Clear current canvas first
           fabricCanvasRef.current.clear();
           fabricCanvasRef.current.setBackgroundColor("#000000", () => {
@@ -391,35 +363,21 @@ const Whiteboard = () => {
                 });
 
                 fabricCanvasRef.current.requestRenderAll();
-                console.log("Successfully restored whiteboard state");
               }
             });
           });
-        } else if (
-          data.sessionId === sessionId &&
-          data.objects &&
-          Array.isArray(data.objects) &&
-          data.objects.length === 0
-        ) {
-          console.log("Received empty whiteboard state");
         }
       };
 
       // Handler for user list updates
       const handleUsersUpdate = (users) => {
         if (isMounted) {
-          console.log(
-            "Whiteboard: Received users update, count:",
-            users.length
-          );
           setUsers(users);
         }
       };
 
       // Handler for joining a session room
       const handleJoinedSessionRoom = (data) => {
-        console.log(`Successfully joined whiteboard room: ${data.sessionId}`);
-
         // Only request users when we've successfully joined the correct room
         if (data.sessionId === sessionId) {
           socket.emit("get-users", { sessionId });
@@ -488,8 +446,6 @@ const Whiteboard = () => {
     return () => {
       isMounted = false;
       isUnmountingRef.current = true;
-      console.log("Whiteboard: Cleaning up effect for session", sessionId);
-
       // Clean up socket listeners
       if (cleanupListeners) cleanupListeners();
 
@@ -511,7 +467,7 @@ const Whiteboard = () => {
 
   // The owner ended the session: leave it and go back to the session list.
   useEffect(() => {
-    if (!socket || sessionId === "new") return;
+    if (!socket) return;
 
     const handleSessionEnded = (data) => {
       if (data.sessionId !== sessionId) return;
@@ -547,7 +503,7 @@ const Whiteboard = () => {
       toast.success("Session ended");
       navigate("/sessions"); // where its card now shows "Completed"
     } else {
-      navigate("/whiteboard/new");
+      navigate("/standalone-whiteboard");
     }
   };
 
@@ -589,8 +545,8 @@ const Whiteboard = () => {
       canvas.setActiveObject(obj);
       canvas.renderAll();
 
-      // Emit the new object to other users if in collaborative mode
-      if (socket && connected && sessionId !== "new") {
+      // Send the new object to the other participants
+      if (socket && connected) {
         const objJson = obj.toJSON();
         socket.emit("whiteboard-draw", {
           sessionId,
@@ -709,8 +665,8 @@ const Whiteboard = () => {
         fabricCanvasRef.current.renderAll();
       });
 
-      // Notify others - only in collaborative mode
-      if (socket && connected && sessionId !== "new") {
+      // Tell the other participants
+      if (socket && connected) {
         socket.emit("whiteboard-clear", {
           sessionId,
         });
@@ -740,12 +696,8 @@ const Whiteboard = () => {
     }
   };
 
-  // Update the getDisplayTitle function to match SessionHeader format
+  // Page title, in the same format as SessionHeader
   const getDisplayTitle = () => {
-    if (sessionId === "new") {
-      return "Standalone Whiteboard";
-    }
-
     // Check if currentSession exists and has a name/title property
     let sessionTitle = "Whiteboard: " + sessionId.substring(0, 8);
 
@@ -784,41 +736,27 @@ const Whiteboard = () => {
           <h1>{displayTitle}</h1>
           <div className="connection-status">
             <span
-              className={`status-indicator ${
-                sessionId === "new"
-                  ? "standalone"
-                  : connected
-                  ? "connected"
-                  : "disconnected"
-              }`}
+              className={`status-indicator ${connected ? "connected" : "disconnected"}`}
             ></span>
-            {sessionId === "new"
-              ? "Standalone Mode"
-              : connected
-              ? "Connected"
-              : "Disconnected"}
+            {connected ? "Connected" : "Disconnected"}
           </div>
         </div>
 
         <div className="header-right">
-          {sessionId !== "new" && (
-            <>
-              <button
-                className="exit-collab-button"
-                onClick={handleExitCollaboration}
-                title="Exit collaboration and work in standalone mode"
-              >
-                Exit Collaboration
-              </button>
-              <button
-                className="video-chat-button"
-                onClick={toggleVideoChat}
-                title="Toggle video chat"
-              >
-                <FaVideo /> Video Chat
-              </button>
-            </>
-          )}
+          <button
+            className="exit-collab-button"
+            onClick={handleExitCollaboration}
+            title="Exit collaboration and work in standalone mode"
+          >
+            Exit Collaboration
+          </button>
+          <button
+            className="video-chat-button"
+            onClick={toggleVideoChat}
+            title="Toggle video chat"
+          >
+            <FaVideo /> Video Chat
+          </button>
           <Link
             to={`/session/${sessionId}`}
             className="editor-link"
@@ -926,7 +864,7 @@ const Whiteboard = () => {
       </div>
 
       {/* Video chat component */}
-      {showVideoChat && sessionId !== "new" && (
+      {showVideoChat && (
         <div className="video-chat-wrapper">
           <VideoChat
             sessionId={sessionId}
