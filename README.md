@@ -101,7 +101,7 @@ How to use ESLint and Prettier, the tests, CI/CD, manual API testing, the data m
 ## Deployment
 
 - **Backend on Render.** Root directory `backend`, build `npm install`, start `npm start`. Set the same variables as `backend/.env.example` in Render's Environment tab, with `FRONTEND_URL` set to the Netlify URL.
-- **Frontend on Netlify.** The deploy workflow runs `npm run build` in `frontend/` and uploads `frontend/dist` (if you use Netlify's own builds instead, set base `frontend`, build `npm run build`, publish `dist`). [netlify.toml](netlify.toml) holds cache headers and redirects: `/api/*` and `/socket.io/*` are proxied to Render, and everything else falls back to `index.html`. The `VITE_*` values come from GitHub secrets in the workflow (or from Netlify's environment settings).
+- **Frontend on Netlify.** Netlify is connected to the repository and builds `main` itself (base `frontend`, build `npm run build`, publish `dist`). If you add the `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID` secrets, the deploy workflow builds and uploads `frontend/dist` instead; turn off Netlify's own builds then. [netlify.toml](netlify.toml) holds cache headers and redirects: `/api/*` and `/socket.io/*` are proxied to Render, and everything else falls back to `index.html`. The `VITE_*` values come from GitHub secrets in the workflow (or from Netlify's environment settings).
 - **GitHub Actions.** `ci.yml` checks the formatting, lints, tests (unit, integration, end-to-end, security rules) and builds every push and pull request. `deploy.yml` runs all of CI on `main` and only then deploys the rules, Render (deploy hook) and Netlify, followed by a health check. Dependabot proposes dependency updates weekly.
 
 ## Project structure
