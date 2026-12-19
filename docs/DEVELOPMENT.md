@@ -206,6 +206,14 @@ npm ci && npm run format:check
 (cd e2e && npm ci && npm run test:rules && npm test)   # needs Java
 ```
 
+**Node version.** CI and deploy use the exact version in `.nvmrc`, which is also
+the version used for development. It is exact on purpose: each Node version
+brings its own npm, npm versions disagree about which optional packages belong
+in `package-lock.json`, and `npm ci` then stops with
+`Missing: ... from lock file`. When you upgrade Node on your computer, put the
+new version (`node -v`) in `.nvmrc` and run `npm install` in the root,
+`backend/`, `frontend/` and `e2e/` in the same commit.
+
 ### Deploy (`.github/workflows/deploy.yml`)
 
 On every push to `main` (or manually from the Actions tab):

@@ -33,7 +33,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
-Requirements: **Node.js 22.12+** (24 recommended, see `.nvmrc`), a Firebase project with
+Requirements: **Node.js 22.12+** (24.11.0 recommended, see `.nvmrc`), a Firebase project with
 Authentication and Firestore enabled, and (optionally) a RapidAPI key for
 Judge0.
 
