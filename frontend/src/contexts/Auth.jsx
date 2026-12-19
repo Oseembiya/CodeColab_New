@@ -303,17 +303,32 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Reset password
+  // Have Firebase email a link for choosing a new password. The answer is the
+  // same whether or not the address has an account, so nobody can use this
+  // form to find out who is registered.
   const resetPassword = async (email) => {
     setError("");
     setSuccess("");
     setIsLoading(true);
     try {
-      await sendPasswordResetEmail(auth, email);
-      setSuccess("Password reset email sent!");
-      setIsLoading(false);
+      await sendPasswordResetEmail(auth, email).catch((err) => {
+        if (err.code !== "auth/user-not-found") throw err;
+      });
+      setSuccess(
+        `If an account exists for ${email}, a reset link is on its way. Check your spam folder too.`,
+      );
     } catch (err) {
-      setError(err.message || "Failed to reset password. Please try again.");
+      console.error("Password reset error:", err.code, err.message);
+      if (err.code === "auth/invalid-email") {
+        setError("Please enter a valid email address.");
+      } else if (err.code === "auth/too-many-requests") {
+        setError("Too many attempts. Please wait a while and try again.");
+      } else if (err.code === "auth/network-request-failed") {
+        setError("No connection. Check your internet and try again.");
+      } else {
+        setError("Could not send the reset email. Please try again.");
+      }
+    } finally {
       setIsLoading(false);
     }
   };

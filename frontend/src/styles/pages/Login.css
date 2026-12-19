@@ -235,6 +235,18 @@
   opacity: 0.8;
 }
 
+/* Link under the form on the reset password page */
+.back-to-login {
+  color: var(--secondary-color);
+  font-size: 0.9rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.back-to-login:hover {
+  opacity: 0.8;
+}
+
 /* Auth button */
 .auth-button {
   display: block;

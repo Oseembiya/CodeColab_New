@@ -8,6 +8,7 @@ import { Toaster } from "react-hot-toast";
 import Sidebar from "./components/layout/Sidebar";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
+import ResetPassword from "./pages/ResetPassword";
 import Demo from "./pages/Demo";
 import Profile from "./pages/Profile";
 import Session from "./pages/Session";
@@ -22,6 +23,16 @@ const ProtectedRoute = ({ children }) => {
 
   if (!currentUser) {
     return <Navigate to="/auth" replace />;
+  }
+  return children;
+};
+
+// The opposite: pages that only make sense signed out
+const GuestRoute = ({ children }) => {
+  const { currentUser } = useAuth();
+
+  if (currentUser) {
+    return <Navigate to="/dashboard" replace />;
   }
   return children;
 };
@@ -88,11 +99,17 @@ function App() {
                 <Route
                   path="/auth"
                   element={
-                    currentUser ? (
-                      <Navigate to="/dashboard" replace />
-                    ) : (
+                    <GuestRoute>
                       <Login />
-                    )
+                    </GuestRoute>
+                  }
+                />
+                <Route
+                  path="/reset-password"
+                  element={
+                    <GuestRoute>
+                      <ResetPassword />
+                    </GuestRoute>
                   }
                 />
 

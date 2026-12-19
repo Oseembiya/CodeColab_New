@@ -60,6 +60,16 @@ what is still known to be wrong or unfinished.
 - **Google sign-in** uses `signInWithPopup`, and the ID token is no longer printed to the console.
 - **The PeerJS `localhost:9000` probe only runs in development**, not for every production user.
 
+### Signing up
+
+- **New users were pulled back to the dashboard.** Two seconds after signing up, a leftover timer opened the dashboard, even if the user was already on another page or had signed out. Found because it made the password reset test fail now and then.
+
+### Resetting a password
+
+- **"Forgot password?" linked to a page that did not exist.** `/reset-password` now asks for the email address and has Firebase send a reset link; the new password is chosen on Firebase's own page.
+- **The answer is the same for every address,** registered or not, so the form cannot be used to find out who has an account.
+- **The password fields no longer stop at 12 characters.** They cut off longer passwords without saying so, and a longer one chosen on Firebase's page could not have been typed in to sign in. One side effect: an existing user who typed more than 12 characters at sign-up has only the first 12 as their password, and must enter those or reset it.
+
 ### Ending a session and the Live Sessions cards
 
 - **Exit Collaboration (owner) now reliably ends the session.**
@@ -106,8 +116,8 @@ write them: [DEVELOPMENT.md](DEVELOPMENT.md#4-testing)):
 | --- | --- | --- |
 | Backend unit (Jest) | 6 files | Validation, the three models (including old document shapes), languages, auth middleware, end-of-session notifications, the migration script |
 | Backend integration (Jest + supertest + socket.io-client) | 4 files | Every REST route with its permission rules (public/private, owner/participant/stranger, ended sessions, join codes), CORS, rate limiting, code execution, and the real-time events over real socket connections |
-| Frontend unit/component (Vitest + React Testing Library) | 7 files | Routing and protected routes, the Session and UserMetrics contexts (ending vs. leaving a session, live card updates), the API client's token handling, the toolbar, the confirm dialog |
-| End-to-end (Playwright) + security rules | 4 + 2 files | Sign-up/sign-in, two users editing together, the owner ending a session for everyone, private sessions and join codes, running code; what `firestore.rules` and `storage.rules` allow |
+| Frontend unit/component (Vitest + React Testing Library) | 9 files | Routing and protected routes, the password reset page and its messages, the Session and UserMetrics contexts (ending vs. leaving a session, live card updates), the API client's token handling, the toolbar, the confirm dialog |
+| End-to-end (Playwright) + security rules | 4 + 2 files | Sign-up/sign-in, resetting a password, two users editing together, the owner ending a session for everyone, private sessions and join codes, running code; what `firestore.rules` and `storage.rules` allow |
 
 Changes made so the code can be tested, and bugs the tests found:
 

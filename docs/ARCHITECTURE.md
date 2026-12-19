@@ -237,7 +237,8 @@ single instance):
 
 Routes: `/auth`, `/dashboard`, `/profile`, `/sessions`, `/session/:sessionId`,
 and `/whiteboard/:sessionId` are protected. `/demo`, `/standalone-editor` and
-`/standalone-whiteboard` are public.
+`/standalone-whiteboard` are public. `/reset-password` is for signed-out users;
+like `/auth`, it sends signed-in users to the dashboard.
 
 ## 7. Design decisions
 
