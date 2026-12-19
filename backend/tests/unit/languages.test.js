@@ -28,5 +28,6 @@ describe("normalizeLanguage", () => {
 });
 
 test("every language has a numeric Judge0 id", () => {
-  for (const id of Object.values(LANGUAGES)) expect(Number.isInteger(id)).toBe(true);
+  for (const id of Object.values(LANGUAGES))
+    expect(Number.isInteger(id)).toBe(true);
 });

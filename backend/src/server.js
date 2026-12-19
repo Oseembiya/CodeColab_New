@@ -45,7 +45,9 @@ const shutdown = async (signal) => {
   shuttingDown = true;
   console.log(`${signal} received, shutting down`);
 
-  const timeout = new Promise((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS));
+  const timeout = new Promise((resolve) =>
+    setTimeout(resolve, SHUTDOWN_TIMEOUT_MS),
+  );
   await Promise.race([sockets.stop(), timeout]);
   io.close(() => process.exit(0));
 };

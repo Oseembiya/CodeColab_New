@@ -4,7 +4,11 @@
 // are stored is the model's job (models/sessions.js).
 const express = require("express");
 const { sessions, userStats } = require("../models");
-const { STATUS, validateNewSession, CODE_LENGTH } = require("../models/sessions");
+const {
+  STATUS,
+  validateNewSession,
+  CODE_LENGTH,
+} = require("../models/sessions");
 const { authenticateUser } = require("../middleware/auth");
 const { notifySessionEnded } = require("../socket/notify");
 
@@ -53,7 +57,9 @@ const sendError = (res, status, message) =>
 const countStats = (uid, deltas) =>
   userStats
     .increment(uid, deltas)
-    .catch((error) => console.error(`Failed to update stats for ${uid}:`, error));
+    .catch((error) =>
+      console.error(`Failed to update stats for ${uid}:`, error),
+    );
 
 // --- Routes ---------------------------------------------------------------
 
@@ -108,7 +114,9 @@ router.get("/code/:code", async (req, res) => {
     if (!session || session.status !== STATUS.ACTIVE) {
       return sendError(res, 404, "No active session found with this code");
     }
-    res.status(200).json({ status: "success", data: { sessionId: session.id } });
+    res
+      .status(200)
+      .json({ status: "success", data: { sessionId: session.id } });
   } catch (error) {
     console.error("Error resolving session code:", error);
     sendError(res, 500, "Failed to resolve session code");
@@ -125,7 +133,7 @@ router.get("/:id", authenticateUser, async (req, res) => {
       return sendError(
         res,
         403,
-        "Access denied: You are not a participant in this session"
+        "Access denied: You are not a participant in this session",
       );
     }
 
@@ -168,7 +176,7 @@ router.post("/:id/join", authenticateUser, async (req, res) => {
         return sendError(
           res,
           403,
-          "This session is private: join it with its session code"
+          "This session is private: join it with its session code",
         );
       }
     }
@@ -194,7 +202,7 @@ router.post("/:id/join", authenticateUser, async (req, res) => {
       // The caller is a participant now, so they get the full session.
       data: toDetails(
         { ...session, participants: [...session.participants, uid] },
-        code
+        code,
       ),
     });
   } catch (error) {
@@ -213,7 +221,7 @@ router.post("/:id/end", authenticateUser, async (req, res) => {
       return sendError(
         res,
         403,
-        "Access denied: Only the session creator can end it"
+        "Access denied: Only the session creator can end it",
       );
     }
 

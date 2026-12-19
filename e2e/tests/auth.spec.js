@@ -4,19 +4,29 @@ const { signUp, readCollection } = require("./helpers");
 test("signed-out visitors are sent to the login page", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/auth$/);
-  await expect(page.getByRole("button", { name: "Sign In" }).last()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sign In" }).last(),
+  ).toBeVisible();
 });
 
 test("a new user can sign up, sign out and sign in again", async ({ page }) => {
   const user = await signUp(page, "Ada");
-  await expect(page.getByRole("heading", { name: /welcome to codecolab/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /welcome to codecolab/i }),
+  ).toBeVisible();
 
   // The profile document was written by the browser, and the Firestore
   // rules allowed it: only profile fields, no stats.
   await expect
-    .poll(async () => (await readCollection("users")).find((d) => d.fields.email?.stringValue === user.email))
+    .poll(async () =>
+      (await readCollection("users")).find(
+        (d) => d.fields.email?.stringValue === user.email,
+      ),
+    )
     .toBeTruthy();
-  const profile = (await readCollection("users")).find((d) => d.fields.email?.stringValue === user.email);
+  const profile = (await readCollection("users")).find(
+    (d) => d.fields.email?.stringValue === user.email,
+  );
   expect(profile.fields.displayName.stringValue).toBe("Ada");
   expect(profile.fields.metrics).toBeUndefined();
 
@@ -29,7 +39,9 @@ test("a new user can sign up, sign out and sign in again", async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
-test("a wrong password shows an error and stays on the login page", async ({ page }) => {
+test("a wrong password shows an error and stays on the login page", async ({
+  page,
+}) => {
   const user = await signUp(page, "Grace");
   await page.getByTitle("Logout").click();
 

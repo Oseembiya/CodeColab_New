@@ -13,14 +13,19 @@ let env;
 
 const bytes = (size) => new Uint8Array(size);
 const storageAs = (uid) =>
-  (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).storage();
+  (uid
+    ? env.authenticatedContext(uid)
+    : env.unauthenticatedContext()
+  ).storage();
 const upload = (uid, filePath, data, contentType) =>
   storageAs(uid).ref(filePath).put(data, { contentType });
 
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-codecolab",
-    storage: { rules: readFileSync(path.join(__dirname, "../../storage.rules"), "utf8") },
+    storage: {
+      rules: readFileSync(path.join(__dirname, "../../storage.rules"), "utf8"),
+    },
   });
 });
 beforeEach(() => env.clearStorage());
@@ -28,27 +33,47 @@ after(() => env.cleanup());
 
 describe("profile_images/{uid}", () => {
   test("you can upload your own picture", async () => {
-    await assertSucceeds(upload("alice", "profile_images/alice", bytes(1024), "image/png"));
+    await assertSucceeds(
+      upload("alice", "profile_images/alice", bytes(1024), "image/png"),
+    );
   });
 
   test("you cannot replace someone else's picture", async () => {
-    await assertFails(upload("bob", "profile_images/alice", bytes(1024), "image/png"));
+    await assertFails(
+      upload("bob", "profile_images/alice", bytes(1024), "image/png"),
+    );
   });
 
   test("only images are accepted", async () => {
-    await assertFails(upload("alice", "profile_images/alice", bytes(1024), "application/pdf"));
+    await assertFails(
+      upload("alice", "profile_images/alice", bytes(1024), "application/pdf"),
+    );
   });
 
   test("pictures must be under 5 MB", async () => {
-    await assertFails(upload("alice", "profile_images/alice", bytes(5 * 1024 * 1024), "image/png"));
+    await assertFails(
+      upload(
+        "alice",
+        "profile_images/alice",
+        bytes(5 * 1024 * 1024),
+        "image/png",
+      ),
+    );
   });
 
   test("signed-in users can see pictures, signed-out visitors cannot", async () => {
     await env.withSecurityRulesDisabled((context) =>
-      context.storage().ref("profile_images/alice").put(bytes(10), { contentType: "image/png" })
+      context
+        .storage()
+        .ref("profile_images/alice")
+        .put(bytes(10), { contentType: "image/png" }),
     );
-    await assertSucceeds(storageAs("bob").ref("profile_images/alice").getDownloadURL());
-    await assertFails(storageAs(null).ref("profile_images/alice").getDownloadURL());
+    await assertSucceeds(
+      storageAs("bob").ref("profile_images/alice").getDownloadURL(),
+    );
+    await assertFails(
+      storageAs(null).ref("profile_images/alice").getDownloadURL(),
+    );
   });
 });
 

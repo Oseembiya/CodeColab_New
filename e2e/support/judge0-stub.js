@@ -18,7 +18,8 @@ const send = (res, status, body) => {
 };
 
 const server = http.createServer((req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true });
+  if (req.method === "GET" && req.url === "/health")
+    return send(res, 200, { ok: true });
 
   if (req.method === "GET" && req.url === "/last-submission") {
     return send(res, 200, lastSubmission);

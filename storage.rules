@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Cloud Storage security rules for CodeColab.
-// The only files are profile pictures, uploaded by pages/profile.jsx to
+// The only files are profile pictures, uploaded by pages/Profile.jsx to
 // profile_images/{uid}.
 //
 // Deploy: firebase deploy --only storage   (see docs/DEVELOPMENT.md)

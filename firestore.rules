@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     // The fields the browser may write on a profile (contexts/Auth.jsx,
-    // pages/profile.jsx). Stats are NOT here: they live in userStats/{uid}.
+    // pages/Profile.jsx). Stats are NOT here: they live in userStats/{uid}.
     function profileFields() {
       return ['displayName', 'email', 'photoURL', 'bio', 'joinDate', 'settings', 'updatedAt'];
     }

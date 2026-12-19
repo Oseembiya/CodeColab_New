@@ -36,7 +36,9 @@ test.describe("a public session", () => {
 
     // The guest finds it on Live Sessions and joins.
     await guest.goto("/sessions");
-    await sessionCard(guest, title).getByRole("button", { name: "Join Session" }).click();
+    await sessionCard(guest, title)
+      .getByRole("button", { name: "Join Session" })
+      .click();
     await expect(guest).toHaveURL(new RegExp(`/session/${sessionId}$`));
 
     // Both are in the room.
@@ -55,12 +57,18 @@ test.describe("a public session", () => {
     await owner.getByRole("button", { name: "End Session" }).click();
 
     await expect(owner).toHaveURL(/\/sessions$/);
-    await expect(sessionCard(owner, title).getByRole("button", { name: "Completed" })).toBeDisabled();
+    await expect(
+      sessionCard(owner, title).getByRole("button", { name: "Completed" }),
+    ).toBeDisabled();
 
     // The guest is told and sent back too.
-    await expect(guest.getByText("The session owner has ended this session")).toBeVisible();
+    await expect(
+      guest.getByText("The session owner has ended this session"),
+    ).toBeVisible();
     await expect(guest).toHaveURL(/\/sessions$/);
-    await expect(sessionCard(guest, title).getByRole("button", { name: "Completed" })).toBeDisabled();
+    await expect(
+      sessionCard(guest, title).getByRole("button", { name: "Completed" }),
+    ).toBeDisabled();
   });
 
   test("the saved code is there for someone who joins later", async () => {
@@ -72,7 +80,9 @@ test.describe("a public session", () => {
     await owner.waitForTimeout(3000);
 
     await guest.goto("/sessions");
-    await sessionCard(guest, title).getByRole("button", { name: "Join Session" }).click();
+    await sessionCard(guest, title)
+      .getByRole("button", { name: "Join Session" })
+      .click();
     await expect(guest).toHaveURL(new RegExp(`/session/${sessionId}$`));
     await expect.poll(() => editorText(guest)).toContain("const saved = true");
   });
@@ -82,7 +92,9 @@ test.describe("a public session", () => {
     await createSession(owner, { title });
 
     await guest.goto("/sessions");
-    await sessionCard(guest, title).getByRole("button", { name: "Join Session" }).click();
+    await sessionCard(guest, title)
+      .getByRole("button", { name: "Join Session" })
+      .click();
     await waitForParticipants(owner, 2);
 
     await guest.getByRole("button", { name: "Exit Collaboration" }).click();

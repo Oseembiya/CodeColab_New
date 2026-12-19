@@ -9,7 +9,6 @@ const cors = require("cors");
 const sessionsRoutes = require("./routes/sessions");
 const codeExecutionRoutes = require("./routes/codeExecution");
 const metricsRoutes = require("./routes/metrics");
-
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
 const app = express();
@@ -27,14 +26,16 @@ app.use(
     credentials: true,
     allowedHeaders: ["Content-Type", "Authorization"],
     optionsSuccessStatus: 200,
-  })
+  }),
 );
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Liveness checks (used by Render and for a quick manual check).
 app.get("/", (req, res) => {
-  res.status(200).json({ status: "success", message: "CodeColab API is running" });
+  res
+    .status(200)
+    .json({ status: "success", message: "CodeColab API is running" });
 });
 
 app.get("/health", (req, res) => {

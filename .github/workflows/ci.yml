@@ -1,6 +1,7 @@
 name: CI
 
 # What runs, and when:
+#   format              every file follows the Prettier style
 #   backend / frontend  lint, unit + integration tests (with coverage), build
 #   e2e                 Firestore/Storage rules tests, then Playwright tests of
 #                       the whole app against local Firebase emulators
@@ -24,6 +25,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  format:
+    name: Formatting (Prettier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Failing here? Run `npm run format` in the repository root and commit.
+      - name: Check formatting
+        run: npm run format:check
+
   backend:
     name: Backend (lint, test)
     runs-on: ubuntu-latest

@@ -7,7 +7,11 @@ const { Server } = require("socket.io");
 const { io: connectClient } = require("socket.io-client");
 const { setupSocketHandlers } = require("../../src/socket/handlers");
 const { createModels } = require("../../src/models/createModels");
-const { createFakeFirestore, fakeAuth, FieldValue } = require("../helpers/fakeFirestore");
+const {
+  createFakeFirestore,
+  fakeAuth,
+  FieldValue,
+} = require("../helpers/fakeFirestore");
 
 const CODE_SAVE_MS = 50;
 
@@ -56,9 +60,26 @@ const joinAs = async (uid, sessionId = "s1") => {
 beforeEach(async () => {
   db = createFakeFirestore({
     sessions: {
-      s1: { title: "S1", createdBy: "alice", participants: ["alice", "bob"], status: "active", isPublic: false },
-      s2: { title: "S2", createdBy: "alice", participants: ["alice"], status: "active", isPublic: true },
-      over: { title: "Ended", createdBy: "alice", participants: ["alice"], status: "ended" },
+      s1: {
+        title: "S1",
+        createdBy: "alice",
+        participants: ["alice", "bob"],
+        status: "active",
+        isPublic: false,
+      },
+      s2: {
+        title: "S2",
+        createdBy: "alice",
+        participants: ["alice"],
+        status: "active",
+        isPublic: true,
+      },
+      over: {
+        title: "Ended",
+        createdBy: "alice",
+        participants: ["alice"],
+        status: "ended",
+      },
     },
     "sessions/s1/content": { editor: { code: "one\ntwo" } },
   });
@@ -87,18 +108,24 @@ describe("connecting", () => {
   test("an invalid token is refused at the handshake", async () => {
     await expect(
       new Promise((resolve, reject) => {
-        const client = connectClient(url, { auth: { token: "forged" }, transports: ["websocket"], reconnection: false });
+        const client = connectClient(url, {
+          auth: { token: "forged" },
+          transports: ["websocket"],
+          reconnection: false,
+        });
         clients.push(client);
         client.once("connect", resolve);
         client.once("connect_error", (error) => reject(error));
-      })
+      }),
     ).rejects.toThrow("Unauthorized");
   });
 
   test("anonymous sockets can read platform stats but not join sessions", async () => {
     const anon = await connect(null);
     anon.emit("request-global-stats");
-    expect(await next(anon, "global-stats")).toMatchObject({ activeSessions: 0 });
+    expect(await next(anon, "global-stats")).toMatchObject({
+      activeSessions: 0,
+    });
 
     anon.emit("join-session", "s1");
     expect((await next(anon, "error")).message).toMatch(/signed in/);
@@ -132,9 +159,14 @@ describe("joining a session room", () => {
   test("a uid in the payload is ignored: the verified token decides who you are", async () => {
     const bob = await connect("bob");
     const joined = next(bob, "joined-session");
-    bob.emit("authenticate", { sessionId: "s1", user: { uid: "alice", displayName: "Fake Alice" } });
+    bob.emit("authenticate", {
+      sessionId: "s1",
+      user: { uid: "alice", displayName: "Fake Alice" },
+    });
     const { users } = await joined;
-    expect(users).toEqual([expect.objectContaining({ id: "bob", socketId: bob.id })]);
+    expect(users).toEqual([
+      expect.objectContaining({ id: "bob", socketId: bob.id }),
+    ]);
   });
 });
 
@@ -144,8 +176,15 @@ describe("editing code", () => {
     const bob = await joinAs("bob");
 
     const update = next(bob, "code-update");
-    alice.emit("code-change", { sessionId: "s1", content: "hello", userId: "mallory" });
-    expect(await update).toMatchObject({ content: "hello", user: { id: "alice" } });
+    alice.emit("code-change", {
+      sessionId: "s1",
+      content: "hello",
+      userId: "mallory",
+    });
+    expect(await update).toMatchObject({
+      content: "hello",
+      user: { id: "alice" },
+    });
   });
 
   test("the latest code is saved after edits stop", async () => {
@@ -217,7 +256,9 @@ describe("other relayed events", () => {
     const state = next(bob, "whiteboard-state");
     bob.emit("whiteboard-request-state", { sessionId: "s1" });
     // The server gives every object an id.
-    expect((await state).objects).toEqual([{ type: "rect", id: expect.any(String) }]);
+    expect((await state).objects).toEqual([
+      { type: "rect", id: expect.any(String) },
+    ]);
   });
 
   test("the old end-session socket event does nothing", async () => {

@@ -130,10 +130,13 @@ CI/CD:
 
 - **`app.js` / `server.js` split, and dependency injection** for the socket handlers (`setupSocketHandlers(io, { models, auth })` returns `{ stop }`). This makes the backend testable without a real port or database.
 - **One API module** (`frontend/src/utils/api.js`): the backend URL is defined once, and `apiClient` attaches the token automatically. Before, five files each built the URL and the headers themselves.
-- **Contexts renamed** (`Auth`, `Socket`, `Session`, `UserMetrics`); `pages/auth.jsx` became `pages/login.jsx`.
+- **Contexts renamed** (`Auth`, `Socket`, `Session`, `UserMetrics`); `pages/auth.jsx` became the login page.
 - **Context helpers wrapped in `useCallback`** (`authenticate`, `requestUsersList`, `findUserSocketId`, `updateSessionCode`), so effects that depend on them do not re-run on every render.
 - **Dead code removed** (each removal checked with a search first): `routes/users.js`, the `/api/debug` routes, `chat-message`, `force-exit-session`, `GET /:id/exists`, `PUT /:id`, `POST /:id/participants`, `DELETE /:id`, `PUT /api/metrics`, the `uuid` and `peer` packages, unused contexts, `pages/session.jsx` (a one-line re-export), and the unused `components/fabric/` folder (kept on the `wip/fabric-hook` branch).
 - **`netlify.toml` redirects reordered.** Netlify uses the first matching rule, so the SPA catch-all (`/*`) was hiding the `/api` and `/socket.io` proxies. The unused PeerJS proxy rules were removed.
+- **One code style.** 72 files did not follow a common format. Prettier now formats the whole repository (`npm run format` in the root), and CI fails if a file is not formatted. `.gitattributes` keeps line endings the same on Windows and Linux.
+- **One naming scheme.** Pages were a mix of `dashboard.jsx`, `liveSessions.jsx` and `SessionRefactored.jsx`; all components and pages are now `PascalCase` (`SessionRefactored.jsx` is `Session.jsx`), each page's CSS file has the page's name (`Auth.css` is `Login.css`), and folders are lowercase (`components/session/`).
+- **Unreachable and unused frontend code removed.** The `sessionId === "new"` branches in the session and whiteboard pages never ran, because `/session/new` and `/whiteboard/new` redirect to the standalone pages (the redirects stay, for old bookmarks). Also removed: about 420 lines of CSS for classes nothing uses, debug `console.log`s, and unused exports.
 - **Tooling:**
   - ESLint configs for both packages; `npm run lint` passes with zero warnings.
   - `@vitejs/plugin-react` upgraded to v5 to match Vite 7.
@@ -153,7 +156,7 @@ CI/CD:
 
 Ordered roughly by importance.
 
-1. **The large pages have little unit-test coverage.** `SessionRefactored.jsx`, `whiteboard.jsx` and `liveSessions.jsx` are only covered end-to-end; splitting them into hooks (item 4) would make them unit-testable. The whiteboard has no end-to-end test yet.
+1. **The large pages have little unit-test coverage.** `Session.jsx`, `Whiteboard.jsx` and `LiveSessions.jsx` are only covered end-to-end; splitting them into hooks (item 4) would make them unit-testable. The whiteboard has no end-to-end test yet.
 2. **The remaining `npm audit` findings need major upgrades:**
    - `firebase-admin` 12 → 14
    - `firebase` 12 → 13
@@ -162,11 +165,10 @@ Ordered roughly by importance.
 
    Do each one separately, with tests in place.
 3. **Rules deploy needs a secret.** CI deploys the rules once `FIREBASE_DEPLOY_SERVICE_ACCOUNT` is set; until then they must be deployed by hand.
-4. **Large components.** `SessionRefactored.jsx` (~1,000 lines), `whiteboard.jsx` (~950) and `liveSessions.jsx` (~750) mix data, socket and UI logic. Extract hooks (for example `useSessionSocket`, `useWhiteboardSync`); the end-to-end tests now check that a refactor keeps the behaviour.
-5. **Duplicated "run code" logic** in `SessionRefactored.jsx` and `standaloneEditor.jsx`. It also shows server errors as raw JSON in the output panel. It should be one shared function that shows `message`.
+4. **Large components.** `Session.jsx` (~920 lines), `Whiteboard.jsx` (~920) and `LiveSessions.jsx` (~740) mix data, socket and UI logic. Extract hooks (for example `useSessionSocket`, `useWhiteboardSync`); the end-to-end tests now check that a refactor keeps the behaviour.
+5. **Duplicated "run code" logic** in `Session.jsx` and `StandaloneEditor.jsx`. It also shows server errors as raw JSON in the output panel. It should be one shared function that shows `message`.
 6. **The whiteboard state lives only in server memory**, so it is lost on restart and doesn't work with more than one server instance.
 7. **Shape tools add the shape again when the colour changes** while a shape tool is active (whiteboard).
 8. **Stats waiting to be written are lost if the server crashes.** Lines and hours are written every 30 s and on a normal shutdown, so a crash loses at most 30 s of them. Live numbers also count only one server instance.
 9. **The language list exists twice** (backend and frontend). A shared package or a `GET /api/languages` route would keep them in step.
 10. **The main JavaScript bundle is ~1.3 MB.** Lazy-load the editor and whiteboard pages (`React.lazy`) to split Monaco and Fabric into their own chunks.
-11. **Legacy routes.** `SessionRefactored`/`whiteboard` still contain `sessionId === "new"` branches, but `/session/new` and `/whiteboard/new` redirect to the standalone pages, so those branches never run.

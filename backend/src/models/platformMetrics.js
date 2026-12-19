@@ -17,8 +17,11 @@ const createPlatformMetricsModel = ({ db, FieldValue }) => {
     async addLinesOfCode(count) {
       if (!(count > 0)) return;
       await globalDoc.set(
-        { totalLinesOfCode: FieldValue.increment(count), updatedAt: new Date() },
-        { merge: true }
+        {
+          totalLinesOfCode: FieldValue.increment(count),
+          updatedAt: new Date(),
+        },
+        { merge: true },
       );
     },
   };

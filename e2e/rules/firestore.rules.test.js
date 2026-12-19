@@ -24,16 +24,26 @@ const profile = (overrides = {}) => ({
 
 // A Firestore client signed in as `uid` (or signed out), subject to the rules.
 const as = (uid) =>
-  (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).firestore();
+  (uid
+    ? env.authenticatedContext(uid)
+    : env.unauthenticatedContext()
+  ).firestore();
 
 // Writes test data with the rules switched off.
 const seed = (docPath, data) =>
-  env.withSecurityRulesDisabled((context) => context.firestore().doc(docPath).set(data));
+  env.withSecurityRulesDisabled((context) =>
+    context.firestore().doc(docPath).set(data),
+  );
 
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-codecolab",
-    firestore: { rules: readFileSync(path.join(__dirname, "../../firestore.rules"), "utf8") },
+    firestore: {
+      rules: readFileSync(
+        path.join(__dirname, "../../firestore.rules"),
+        "utf8",
+      ),
+    },
   });
 });
 beforeEach(() => env.clearFirestore());
@@ -48,26 +58,48 @@ describe("users/{uid}: your own profile", () => {
     await seed("users/alice", profile());
     await assertSucceeds(as("alice").doc("users/alice").get());
     await assertSucceeds(
-      as("alice").doc("users/alice").update({ bio: "Hi", displayName: "Al", updatedAt: new Date() })
+      as("alice")
+        .doc("users/alice")
+        .update({ bio: "Hi", displayName: "Al", updatedAt: new Date() }),
     );
   });
 
   test("an older profile that still has metrics can be edited, but not its metrics", async () => {
     await seed("users/alice", profile({ metrics: { linesOfCode: 5 } }));
-    await assertSucceeds(as("alice").doc("users/alice").update({ bio: "still works" }));
-    await assertFails(as("alice").doc("users/alice").update({ "metrics.linesOfCode": 99999 }));
+    await assertSucceeds(
+      as("alice").doc("users/alice").update({ bio: "still works" }),
+    );
+    await assertFails(
+      as("alice").doc("users/alice").update({ "metrics.linesOfCode": 99999 }),
+    );
   });
 
   test("you cannot add stats or other fields to your profile", async () => {
-    await assertFails(as("alice").doc("users/alice").set(profile({ metrics: { linesOfCode: 1e6 } })));
+    await assertFails(
+      as("alice")
+        .doc("users/alice")
+        .set(profile({ metrics: { linesOfCode: 1e6 } })),
+    );
     await seed("users/alice", profile());
     await assertFails(as("alice").doc("users/alice").update({ isAdmin: true }));
   });
 
   test("names and bios have length limits", async () => {
-    await assertFails(as("alice").doc("users/alice").set(profile({ displayName: "x".repeat(101) })));
-    await assertFails(as("alice").doc("users/alice").set(profile({ bio: "x".repeat(501) })));
-    await assertSucceeds(as("alice").doc("users/alice").set(profile({ bio: "x".repeat(500) })));
+    await assertFails(
+      as("alice")
+        .doc("users/alice")
+        .set(profile({ displayName: "x".repeat(101) })),
+    );
+    await assertFails(
+      as("alice")
+        .doc("users/alice")
+        .set(profile({ bio: "x".repeat(501) })),
+    );
+    await assertSucceeds(
+      as("alice")
+        .doc("users/alice")
+        .set(profile({ bio: "x".repeat(500) })),
+    );
   });
 
   test("you cannot delete your profile", async () => {
@@ -106,6 +138,8 @@ describe("backend-only collections", () => {
   }
 
   test("you cannot give yourself stats", async () => {
-    await assertFails(as("alice").doc("userStats/alice").set({ linesOfCode: 1e6 }));
+    await assertFails(
+      as("alice").doc("userStats/alice").set({ linesOfCode: 1e6 }),
+    );
   });
 });

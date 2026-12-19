@@ -10,10 +10,14 @@ test("the standalone editor runs code without signing in", async ({ page }) => {
   await page.locator(".language-selector select").selectOption("python");
   await page.getByRole("button", { name: "Run Code" }).click();
 
-  await expect(page.locator(".output-content")).toContainText("Hello from the Judge0 stub");
+  await expect(page.locator(".output-content")).toContainText(
+    "Hello from the Judge0 stub",
+  );
 
   // The backend sent Judge0 the id for Python.
-  const submission = await (await fetch(`${JUDGE0_STUB_URL}/last-submission`)).json();
+  const submission = await (
+    await fetch(`${JUDGE0_STUB_URL}/last-submission`)
+  ).json();
   expect(submission.language_id).toBe(71);
 });
 
@@ -22,7 +26,11 @@ test("C++ is offered and runs with the C++ compiler", async ({ page }) => {
   await page.locator(".language-selector select").selectOption("cpp");
   await page.getByRole("button", { name: "Run Code" }).click();
 
-  await expect(page.locator(".output-content")).toContainText("Hello from the Judge0 stub");
-  const submission = await (await fetch(`${JUDGE0_STUB_URL}/last-submission`)).json();
+  await expect(page.locator(".output-content")).toContainText(
+    "Hello from the Judge0 stub",
+  );
+  const submission = await (
+    await fetch(`${JUDGE0_STUB_URL}/last-submission`)
+  ).json();
   expect(submission.language_id).toBe(54);
 });

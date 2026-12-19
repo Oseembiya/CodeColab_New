@@ -10,7 +10,7 @@ emulators**, never the real project:
 
 ## Requirements
 
-- Node 20+
+- Node 22.12+ (24 recommended)
 - **Java 21+ (25 recommended)** for the Firestore and Storage emulators, e.g. [Eclipse Temurin](https://adoptium.net/)
   (`java -version` must work in a new terminal)
 - Once: `npm install`, then `npx playwright install chromium`
@@ -18,6 +18,10 @@ emulators**, never the real project:
 No Firebase login, credentials or `.env` files are needed. The project id
 `demo-codecolab` is a Firebase "demo" project, which only exists inside the
 emulators.
+
+`picomatch` is in `package.json` although no test imports it. Keep it: without
+it, npm 11 writes a lockfile that npm 10 rejects (`Missing: picomatch from lock
+file`), which breaks `npm ci`.
 
 ## Running
 

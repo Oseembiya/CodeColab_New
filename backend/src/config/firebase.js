@@ -30,7 +30,7 @@ const loadCredentials = () => {
   throw new Error(
     "Firebase credentials missing: set FIREBASE_SERVICE_ACCOUNT, or " +
       "FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY " +
-      "(copy backend/.env.example to .env.development / .env.production)"
+      "(copy backend/.env.example to .env.development / .env.production)",
   );
 };
 
@@ -40,7 +40,8 @@ const loadCredentials = () => {
 // Firebase reserves such ids for emulators, so this mode can never reach
 // real data.
 const usingEmulators = Boolean(
-  process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST
+  process.env.FIRESTORE_EMULATOR_HOST ||
+  process.env.FIREBASE_AUTH_EMULATOR_HOST,
 );
 
 if (!admin.apps.length) {
@@ -49,12 +50,14 @@ if (!admin.apps.length) {
     if (!projectId.startsWith("demo-")) {
       throw new Error(
         "Firebase emulator variables are set, so GCLOUD_PROJECT must be a " +
-          'demo project id (starting with "demo-")'
+          'demo project id (starting with "demo-")',
       );
     }
     admin.initializeApp({ projectId });
   } else {
-    admin.initializeApp({ credential: admin.credential.cert(loadCredentials()) });
+    admin.initializeApp({
+      credential: admin.credential.cert(loadCredentials()),
+    });
   }
 }
 
@@ -63,4 +66,4 @@ const auth = admin.auth();
 // Special values for updates: FieldValue.increment(n), FieldValue.arrayUnion(x)
 const { FieldValue } = admin.firestore;
 
-module.exports = { admin, db, auth, FieldValue };
+module.exports = { db, auth, FieldValue };

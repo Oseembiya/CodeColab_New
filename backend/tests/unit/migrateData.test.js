@@ -8,20 +8,53 @@ const t1 = new Date("2025-02-01T00:00:00Z");
 // Data as the old code wrote it, plus one document already in the new shape.
 const legacySeed = () => ({
   sessions: {
-    old1: { title: "A", isActive: true, code: "print(1)", language: "", participants: ["u1"], updatedAt: t0 },
-    old2: { title: "B", isActive: false, code: "x", language: "C++", participants: ["u1"], updatedAt: t1 },
-    new1: { title: "C", status: "active", endedAt: null, language: "python", participants: ["u2"] },
+    old1: {
+      title: "A",
+      isActive: true,
+      code: "print(1)",
+      language: "",
+      participants: ["u1"],
+      updatedAt: t0,
+    },
+    old2: {
+      title: "B",
+      isActive: false,
+      code: "x",
+      language: "C++",
+      participants: ["u1"],
+      updatedAt: t1,
+    },
+    new1: {
+      title: "C",
+      status: "active",
+      endedAt: null,
+      language: "python",
+      participants: ["u2"],
+    },
   },
   "sessions/new1/content": { editor: { code: "new code" } },
   users: {
-    u1: { displayName: "One", metrics: { totalSessions: 3, collaborations: 2, linesOfCode: 40, hoursSpent: 1.5 } },
+    u1: {
+      displayName: "One",
+      metrics: {
+        totalSessions: 3,
+        collaborations: 2,
+        linesOfCode: 40,
+        hoursSpent: 1.5,
+      },
+    },
     u2: { displayName: "Two" },
     u3: { displayName: "Three", metrics: { totalSessions: 1, linesOfCode: 0 } },
   },
   // u3 already did something after the new backend was deployed.
   userStats: { u3: { linesOfCode: 7 } },
   platformMetrics: {
-    global: { totalLinesOfCode: 100, activeSessions: 2, collaboratingUsers: 3, lastUpdated: t0 },
+    global: {
+      totalLinesOfCode: 100,
+      activeSessions: 2,
+      collaboratingUsers: 3,
+      lastUpdated: t0,
+    },
   },
 });
 
@@ -41,7 +74,13 @@ describe("dry run (the default)", () => {
     const report = await migrate(db, FieldValue, { cleanup: true });
     expect(report).toMatchObject({
       mode: "dry run",
-      sessions: { scanned: 3, updated: 2, status: 2, language: 2, codeMoved: 2 },
+      sessions: {
+        scanned: 3,
+        updated: 2,
+        status: 2,
+        language: 2,
+        codeMoved: 2,
+      },
       users: { scanned: 3, imported: 2, cleaned: 2 },
       platform: { cleaned: 3 },
     });
@@ -52,8 +91,14 @@ describe("--apply", () => {
   beforeEach(() => migrate(db, FieldValue, { apply: true }));
 
   test("sets status and endedAt from isActive", () => {
-    expect(db.read("sessions", "old1")).toMatchObject({ status: "active", endedAt: null });
-    expect(db.read("sessions", "old2")).toMatchObject({ status: "ended", endedAt: t1 });
+    expect(db.read("sessions", "old1")).toMatchObject({
+      status: "active",
+      endedAt: null,
+    });
+    expect(db.read("sessions", "old2")).toMatchObject({
+      status: "ended",
+      endedAt: t1,
+    });
   });
 
   test("normalises languages", () => {
@@ -67,7 +112,10 @@ describe("--apply", () => {
   });
 
   test("keeps the old fields until --cleanup", () => {
-    expect(db.read("sessions", "old1")).toMatchObject({ isActive: true, code: "print(1)" });
+    expect(db.read("sessions", "old1")).toMatchObject({
+      isActive: true,
+      code: "print(1)",
+    });
     expect(db.read("users", "u1").metrics).toBeDefined();
   });
 
@@ -79,7 +127,10 @@ describe("--apply", () => {
       hoursSpent: 1.5,
       legacyImported: true,
     });
-    expect(db.read("userStats", "u3")).toMatchObject({ linesOfCode: 7, totalSessions: 1 });
+    expect(db.read("userStats", "u3")).toMatchObject({
+      linesOfCode: 7,
+      totalSessions: 1,
+    });
     expect(db.read("userStats", "u2")).toBeUndefined();
   });
 
@@ -114,12 +165,16 @@ describe("--apply --cleanup", () => {
   });
 
   test("removes the old live numbers but keeps the total", () => {
-    expect(db.read("platformMetrics", "global")).toEqual({ totalLinesOfCode: 100 });
+    expect(db.read("platformMetrics", "global")).toEqual({
+      totalLinesOfCode: 100,
+    });
   });
 
   test("code and stats are still served afterwards", async () => {
     const models = createModels({ db, FieldValue });
-    expect(await models.sessions.getCode(await models.sessions.findById("old2"))).toBe("x");
+    expect(
+      await models.sessions.getCode(await models.sessions.findById("old2")),
+    ).toBe("x");
     expect((await models.userStats.get("u1")).linesOfCode).toBe(40);
   });
 });

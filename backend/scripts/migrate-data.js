@@ -31,7 +31,11 @@ const { normalizeLanguage } = require("../src/config/languages");
 const { STATUS } = require("../src/models/sessions");
 const { STAT_KEYS } = require("../src/models/userStats");
 
-const OLD_PLATFORM_FIELDS = ["activeSessions", "collaboratingUsers", "lastUpdated"];
+const OLD_PLATFORM_FIELDS = [
+  "activeSessions",
+  "collaboratingUsers",
+  "lastUpdated",
+];
 
 const isPositiveNumber = (value) =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -52,7 +56,7 @@ async function migrateSessions(db, FieldValue, { apply, cleanup }, report) {
       if (!("endedAt" in d)) {
         // The old code did not record when a session ended; its last update
         // is the best guess.
-        update.endedAt = ended ? d.updatedAt ?? null : null;
+        update.endedAt = ended ? (d.updatedAt ?? null) : null;
       }
       report.sessions.status++;
     }
@@ -69,7 +73,10 @@ async function migrateSessions(db, FieldValue, { apply, cleanup }, report) {
     if (typeof d.code === "string" && !editorExists) {
       report.sessions.codeMoved++;
       if (apply) {
-        await editorRef.set({ code: d.code, updatedAt: d.updatedAt ?? new Date() });
+        await editorRef.set({
+          code: d.code,
+          updatedAt: d.updatedAt ?? new Date(),
+        });
         editorExists = true;
       }
     }
@@ -135,7 +142,12 @@ async function migrateUserStats(db, FieldValue, { apply, cleanup }, report) {
   }
 }
 
-async function migratePlatformMetrics(db, FieldValue, { apply, cleanup }, report) {
+async function migratePlatformMetrics(
+  db,
+  FieldValue,
+  { apply, cleanup },
+  report,
+) {
   if (!cleanup) return;
   const ref = db.collection("platformMetrics").doc("global");
   const doc = await ref.get();
@@ -153,11 +165,22 @@ async function migratePlatformMetrics(db, FieldValue, { apply, cleanup }, report
 }
 
 // Exported so it can be tested against a fake database.
-async function migrate(db, FieldValue, { apply = false, cleanup = false } = {}) {
+async function migrate(
+  db,
+  FieldValue,
+  { apply = false, cleanup = false } = {},
+) {
   const report = {
     mode: apply ? "apply" : "dry run",
     cleanup,
-    sessions: { scanned: 0, updated: 0, status: 0, language: 0, codeMoved: 0, cleaned: 0 },
+    sessions: {
+      scanned: 0,
+      updated: 0,
+      status: 0,
+      language: 0,
+      codeMoved: 0,
+      cleaned: 0,
+    },
     users: { scanned: 0, imported: 0, cleaned: 0 },
     platform: { cleaned: 0 },
   };
@@ -171,16 +194,22 @@ async function migrate(db, FieldValue, { apply = false, cleanup = false } = {}) 
 const printReport = (r) => {
   const verb = r.mode === "apply" ? "" : "would be ";
   console.log(`\nMigration (${r.mode}${r.cleanup ? ", with cleanup" : ""})`);
-  console.log(`Sessions: ${r.sessions.scanned} scanned, ${r.sessions.updated} ${verb}updated`);
+  console.log(
+    `Sessions: ${r.sessions.scanned} scanned, ${r.sessions.updated} ${verb}updated`,
+  );
   console.log(`  status set from isActive:   ${r.sessions.status}`);
   console.log(`  language normalised:        ${r.sessions.language}`);
   console.log(`  code moved to content/editor: ${r.sessions.codeMoved}`);
-  if (r.cleanup) console.log(`  old fields ${verb}deleted:     ${r.sessions.cleaned}`);
+  if (r.cleanup)
+    console.log(`  old fields ${verb}deleted:     ${r.sessions.cleaned}`);
   console.log(`Users: ${r.users.scanned} scanned`);
   console.log(`  metrics ${verb}copied to userStats: ${r.users.imported}`);
-  if (r.cleanup) console.log(`  old metrics ${verb}deleted: ${r.users.cleaned}`);
-  if (r.cleanup) console.log(`Platform: ${r.platform.cleaned} old field(s) ${verb}deleted`);
-  if (r.mode !== "apply") console.log("\nNothing was written. Add --apply to write.");
+  if (r.cleanup)
+    console.log(`  old metrics ${verb}deleted: ${r.users.cleaned}`);
+  if (r.cleanup)
+    console.log(`Platform: ${r.platform.cleaned} old field(s) ${verb}deleted`);
+  if (r.mode !== "apply")
+    console.log("\nNothing was written. Add --apply to write.");
 };
 
 if (require.main === module) {

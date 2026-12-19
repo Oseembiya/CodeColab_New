@@ -1,4 +1,6 @@
-jest.mock("../../src/config/firebase", () => require("../helpers/firebaseMock"));
+jest.mock("../../src/config/firebase", () =>
+  require("../helpers/firebaseMock"),
+);
 
 const { authenticateUser } = require("../../src/middleware/auth");
 
@@ -28,7 +30,11 @@ afterEach(() => jest.restoreAllMocks());
 test("a valid token sets req.user and continues", async () => {
   const { req, next } = await run("Bearer token-alice");
   expect(next).toHaveBeenCalledTimes(1);
-  expect(req.user).toEqual({ uid: "alice", email: "alice@example.test", name: "User alice" });
+  expect(req.user).toEqual({
+    uid: "alice",
+    email: "alice@example.test",
+    name: "User alice",
+  });
 });
 
 test.each([

@@ -1,5 +1,7 @@
 const { createUserStatsModel } = require("../../src/models/userStats");
-const { createPlatformMetricsModel } = require("../../src/models/platformMetrics");
+const {
+  createPlatformMetricsModel,
+} = require("../../src/models/platformMetrics");
 const { createFakeFirestore, FieldValue } = require("../helpers/fakeFirestore");
 
 describe("userStats model", () => {
@@ -24,7 +26,10 @@ describe("userStats model", () => {
   test("increment adds to the existing values", async () => {
     await userStats.increment("u", { linesOfCode: 3 });
     await userStats.increment("u", { linesOfCode: 2, hoursSpent: 0.5 });
-    expect(await userStats.get("u")).toMatchObject({ linesOfCode: 5, hoursSpent: 0.5 });
+    expect(await userStats.get("u")).toMatchObject({
+      linesOfCode: 5,
+      hoursSpent: 0.5,
+    });
   });
 
   test("increment ignores unknown keys and non-positive or non-numeric values", async () => {
@@ -46,8 +51,15 @@ describe("userStats model", () => {
   });
 
   test("falls back to the old users/{uid}.metrics until migrated", async () => {
-    db.reset({ users: { old: { metrics: { linesOfCode: 42, totalSessions: 3, bogus: 1 } } } });
-    expect(await userStats.get("old")).toMatchObject({ linesOfCode: 42, totalSessions: 3 });
+    db.reset({
+      users: {
+        old: { metrics: { linesOfCode: 42, totalSessions: 3, bogus: 1 } },
+      },
+    });
+    expect(await userStats.get("old")).toMatchObject({
+      linesOfCode: 42,
+      totalSessions: 3,
+    });
 
     // Once userStats exists it wins, even if the old field is still there.
     await userStats.increment("old", { linesOfCode: 1 });

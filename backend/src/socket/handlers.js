@@ -33,7 +33,7 @@ const setupSocketHandlers = (
     // Overridable so tests do not have to wait 2 s / 30 s.
     statsIntervalMs = STATS_INTERVAL_MS,
     codeSaveDebounceMs = CODE_SAVE_DEBOUNCE_MS,
-  } = {}
+  } = {},
 ) => {
   // ---------------------------------------------------------------------
   // In-memory state (per server process)
@@ -480,7 +480,8 @@ const setupSocketHandlers = (
       // Only answer sockets that are in the same session.
       if (!activeUsers.get(currentSessionId)?.has(targetSocketId)) return;
 
-      if (objects.length > 0) upsertWhiteboardObjects(currentSessionId, objects);
+      if (objects.length > 0)
+        upsertWhiteboardObjects(currentSessionId, objects);
 
       io.to(targetSocketId).emit("whiteboard-state", {
         sessionId: currentSessionId,
@@ -490,18 +491,23 @@ const setupSocketHandlers = (
     });
 
     // --- Video chat signalling (PeerJS ids are exchanged over the socket) --
-    const relayPeerEvent = (event) => (data = {}) => {
-      // peer-left is often sent while leaving; ignore it quietly then.
-      if (!currentSessionId) return;
-      socket.to(currentSessionId).emit(event, {
-        ...data,
-        sessionId: currentSessionId,
-        userId: user().uid,
-      });
-    };
+    const relayPeerEvent =
+      (event) =>
+      (data = {}) => {
+        // peer-left is often sent while leaving; ignore it quietly then.
+        if (!currentSessionId) return;
+        socket.to(currentSessionId).emit(event, {
+          ...data,
+          sessionId: currentSessionId,
+          userId: user().uid,
+        });
+      };
     socket.on("peer-joined", relayPeerEvent("peer-joined"));
     socket.on("peer-left", relayPeerEvent("peer-left"));
-    socket.on("request-peer-connections", relayPeerEvent("request-peer-connections"));
+    socket.on(
+      "request-peer-connections",
+      relayPeerEvent("request-peer-connections"),
+    );
 
     socket.on("find-user-socket", (data = {}, callback) => {
       if (typeof callback !== "function") return;

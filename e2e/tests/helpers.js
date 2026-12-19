@@ -4,7 +4,8 @@ const { expect } = require("@playwright/test");
 const { PROJECT_ID, FIRESTORE_EMULATOR } = require("../support/config");
 
 const PASSWORD = "secret123";
-const suffix = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const suffix = () =>
+  `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 // Session titles are limited to 20 characters by the form.
 const uniqueTitle = (prefix) => `${prefix} ${suffix()}`.slice(0, 20);
@@ -32,8 +33,12 @@ async function createSession(page, { title, isPublic = true }) {
   if (!isPublic) await page.getByLabel("Make this session public").uncheck();
   await page.getByRole("button", { name: "Create Session" }).click();
 
-  await expect(page.getByRole("heading", { name: "Session Created!" })).toBeVisible();
-  const code = isPublic ? null : (await page.locator(".session-code").textContent()).trim();
+  await expect(
+    page.getByRole("heading", { name: "Session Created!" }),
+  ).toBeVisible();
+  const code = isPublic
+    ? null
+    : (await page.locator(".session-code").textContent()).trim();
 
   await page.getByRole("button", { name: "Continue to Session" }).click();
   await expect(page).toHaveURL(/\/session\/[^/]+$/);
@@ -41,12 +46,15 @@ async function createSession(page, { title, isPublic = true }) {
 }
 
 // The card for a session on the Live Sessions page.
-const sessionCard = (page, title) => page.locator(".session-card", { hasText: title });
+const sessionCard = (page, title) =>
+  page.locator(".session-card", { hasText: title });
 
 // Waits until the participants panel lists `count` people, which means the
 // socket has joined the session room and will receive live updates.
 async function waitForParticipants(page, count) {
-  await expect(page.locator(".participants-header h3")).toHaveText(`Participants (${count})`);
+  await expect(page.locator(".participants-header h3")).toHaveText(
+    `Participants (${count})`,
+  );
 }
 
 // Replaces the content of the Monaco editor by typing, like a user.
@@ -60,7 +68,10 @@ async function replaceEditorText(page, text) {
 
 // What the Monaco editor shows (Monaco renders spaces as non-breaking ones).
 async function editorText(page) {
-  const text = await page.locator(".monaco-editor .view-lines").first().innerText();
+  const text = await page
+    .locator(".monaco-editor .view-lines")
+    .first()
+    .innerText();
   return text.replace(/ /g, " ");
 }
 
@@ -69,7 +80,7 @@ async function editorText(page) {
 async function readCollection(collection) {
   const res = await fetch(
     `http://${FIRESTORE_EMULATOR}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}`,
-    { headers: { Authorization: "Bearer owner" } }
+    { headers: { Authorization: "Bearer owner" } },
   );
   return (await res.json()).documents || [];
 }

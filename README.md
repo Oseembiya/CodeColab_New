@@ -33,7 +33,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
-Requirements: **Node.js 20+** (see `.nvmrc`), a Firebase project with
+Requirements: **Node.js 22.12+** (24 recommended, see `.nvmrc`), a Firebase project with
 Authentication and Firestore enabled, and (optionally) a RapidAPI key for
 Judge0.
 
@@ -80,6 +80,8 @@ would load it in production builds too.
 
 | Where | Command | What it does |
 | --- | --- | --- |
+| root | `npm run format` | Format all code with Prettier (run `npm install` in the root once first) |
+| root | `npm run format:check` | Check the formatting without changing anything (CI runs this) |
 | backend | `npm run dev` | Start with auto-restart (nodemon), reading `.env.development` |
 | backend | `npm start` | Start for production (`node src/server.js`) |
 | backend | `npm run start:dev` / `start:prod` | Start using `.env.development` / `.env.production` |
@@ -94,13 +96,13 @@ would load it in production builds too.
 | e2e | `npm test` | End-to-end tests in a real browser against Firebase emulators (needs Java 21+) |
 | e2e | `npm run test:rules` | Firestore and Storage security rules tests |
 
-How to use ESLint, the tests, CI/CD, manual API testing, the data migration and the Firestore rules: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+How to use ESLint and Prettier, the tests, CI/CD, manual API testing, the data migration and the Firestore rules: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Deployment
 
 - **Backend on Render.** Root directory `backend`, build `npm install`, start `npm start`. Set the same variables as `backend/.env.example` in Render's Environment tab, with `FRONTEND_URL` set to the Netlify URL.
 - **Frontend on Netlify.** The deploy workflow runs `npm run build` in `frontend/` and uploads `frontend/dist` (if you use Netlify's own builds instead, set base `frontend`, build `npm run build`, publish `dist`). [netlify.toml](netlify.toml) holds cache headers and redirects: `/api/*` and `/socket.io/*` are proxied to Render, and everything else falls back to `index.html`. The `VITE_*` values come from GitHub secrets in the workflow (or from Netlify's environment settings).
-- **GitHub Actions.** `ci.yml` lints, tests (unit, integration, end-to-end, security rules) and builds every push and pull request. `deploy.yml` runs all of CI on `main` and only then deploys the rules, Render (deploy hook) and Netlify, followed by a health check. Dependabot proposes dependency updates weekly.
+- **GitHub Actions.** `ci.yml` checks the formatting, lints, tests (unit, integration, end-to-end, security rules) and builds every push and pull request. `deploy.yml` runs all of CI on `main` and only then deploys the rules, Render (deploy hook) and Netlify, followed by a health check. Dependabot proposes dependency updates weekly.
 
 ## Project structure
 
@@ -121,7 +123,7 @@ CodeColab/
 │       ├── main.jsx, App.jsx  # bootstrap + routes
 │       ├── contexts/          # Auth, Socket, Session, UserMetrics providers
 │       ├── pages/             # one file per route
-│       ├── components/        # Session/ (editor UI), VideoChat, Sidebar, ...
+│       ├── components/        # session/ (editor UI), VideoChat, Sidebar, ...
 │       ├── services/firebase.js
 │       ├── utils/api.js       # the single place the backend URL + axios clients live
 │       ├── utils/languages.js # supported languages (matches the backend list)
@@ -130,6 +132,7 @@ CodeColab/
 ├── docs/                      # architecture, development guide, change log
 ├── firestore.rules, storage.rules, firebase.json   # security rules (deploy by hand)
 ├── netlify.toml
+├── package.json, .prettierrc.json, .editorconfig   # code formatting for the whole repository
 └── .github/workflows/         # CI + deploy
 ```
 

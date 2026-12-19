@@ -36,7 +36,7 @@ const CODE_LENGTH = 6;
 const generateSessionCode = () =>
   Array.from(
     crypto.randomBytes(CODE_LENGTH),
-    (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]
+    (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length],
   ).join("");
 
 // "abc 234" -> "ABC234"; null if it cannot be a join code.
@@ -47,7 +47,7 @@ const normalizeSessionCode = (value) => {
 };
 
 // Firestore returns Timestamps; plain Dates (e.g. just written) pass through.
-const toDate = (value) => (value?.toDate ? value.toDate() : value ?? null);
+const toDate = (value) => (value?.toDate ? value.toDate() : (value ?? null));
 
 // A Firestore document -> a plain, normalised session object.
 const fromDoc = (doc) => {

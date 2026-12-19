@@ -46,7 +46,9 @@ router.post("/execute", executeLimiter, async (req, res) => {
   const { code, language, stdin } = req.body || {};
 
   if (!code) {
-    return res.status(400).json({ status: "error", message: "No code provided" });
+    return res
+      .status(400)
+      .json({ status: "error", message: "No code provided" });
   }
 
   // Editor language -> Judge0 language id (shared list: config/languages.js)
@@ -68,7 +70,7 @@ router.post("/execute", executeLimiter, async (req, res) => {
     const submission = await axios.post(
       `${JUDGE0_API_URL}/submissions`,
       { source_code: code, language_id: languageId, stdin: stdin || "" },
-      { headers }
+      { headers },
     );
     const { token } = submission.data;
 

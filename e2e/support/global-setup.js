@@ -9,16 +9,20 @@ const clear = async (url, name) => {
   } catch {
     throw new Error(
       `The ${name} emulator is not running. Use \`npm test\` in e2e/, which ` +
-        "starts the emulators, or start them with `npm run emulators`."
+        "starts the emulators, or start them with `npm run emulators`.",
     );
   }
-  if (!res.ok) throw new Error(`Could not clear the ${name} emulator: ${res.status}`);
+  if (!res.ok)
+    throw new Error(`Could not clear the ${name} emulator: ${res.status}`);
 };
 
 module.exports = async () => {
-  await clear(`http://${AUTH_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/accounts`, "Auth");
+  await clear(
+    `http://${AUTH_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/accounts`,
+    "Auth",
+  );
   await clear(
     `http://${FIRESTORE_EMULATOR}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
-    "Firestore"
+    "Firestore",
   );
 };

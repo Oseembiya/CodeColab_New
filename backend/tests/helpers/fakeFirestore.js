@@ -24,7 +24,9 @@ const clone = (value) => {
   if (value instanceof Date) return new Date(value.getTime());
   if (Array.isArray(value)) return value.map(clone);
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clone(v)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, clone(v)]),
+    );
   }
   return value;
 };
@@ -44,7 +46,8 @@ const applyFields = (base, fields) => {
       out[key] = (typeof out[key] === "number" ? out[key] : 0) + value.n;
     } else if (kind === "arrayUnion") {
       const array = Array.isArray(out[key]) ? [...out[key]] : [];
-      for (const item of value.values) if (!array.includes(item)) array.push(item);
+      for (const item of value.values)
+        if (!array.includes(item)) array.push(item);
       out[key] = array;
     } else if (kind === "delete") {
       delete out[key];
@@ -95,7 +98,10 @@ function createFakeFirestore(seed = {}) {
       if (!collectionData(path).has(id)) {
         throw new Error(`5 NOT_FOUND: No document to update: ${path}/${id}`);
       }
-      collectionData(path).set(id, applyFields(collectionData(path).get(id), data));
+      collectionData(path).set(
+        id,
+        applyFields(collectionData(path).get(id), data),
+      );
     },
     delete: async () => {
       collectionData(path).delete(id);
@@ -105,25 +111,35 @@ function createFakeFirestore(seed = {}) {
 
   const matches = (data, [field, op, value]) => {
     if (op === "==") return data[field] === value;
-    if (op === "array-contains") return Array.isArray(data[field]) && data[field].includes(value);
+    if (op === "array-contains")
+      return Array.isArray(data[field]) && data[field].includes(value);
     throw new Error(`fakeFirestore: unsupported operator ${op}`);
   };
 
   const query = (path, filters = [], order = null, max = Infinity) => ({
-    where: (field, op, value) => query(path, [...filters, [field, op, value]], order, max),
-    orderBy: (field, direction = "asc") => query(path, filters, [field, direction], max),
+    where: (field, op, value) =>
+      query(path, [...filters, [field, op, value]], order, max),
+    orderBy: (field, direction = "asc") =>
+      query(path, filters, [field, direction], max),
     limit: (n) => query(path, filters, order, n),
     get: async () => {
       let docs = [...collectionData(path).keys()]
         .map((id) => snapshot(path, id))
-        .filter((doc) => filters.every((filter) => matches(doc.data(), filter)));
+        .filter((doc) =>
+          filters.every((filter) => matches(doc.data(), filter)),
+        );
       if (order) {
         const [field, direction] = order;
         const sign = direction === "desc" ? -1 : 1;
         docs.sort((a, b) => (a.data()[field] > b.data()[field] ? sign : -sign));
       }
       docs = docs.slice(0, max);
-      return { docs, empty: docs.length === 0, size: docs.length, forEach: (fn) => docs.forEach(fn) };
+      return {
+        docs,
+        empty: docs.length === 0,
+        size: docs.length,
+        forEach: (fn) => docs.forEach(fn),
+      };
     },
   });
 
@@ -144,7 +160,8 @@ function createFakeFirestore(seed = {}) {
     batch: () => {
       const operations = [];
       return {
-        set: (ref, data, options) => operations.push(() => ref.set(data, options)),
+        set: (ref, data, options) =>
+          operations.push(() => ref.set(data, options)),
         update: (ref, data) => operations.push(() => ref.update(data)),
         delete: (ref) => operations.push(() => ref.delete()),
         commit: async () => {

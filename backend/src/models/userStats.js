@@ -29,7 +29,7 @@ const emptyStats = () => ({
   updatedAt: null,
 });
 
-const toDate = (value) => (value?.toDate ? value.toDate() : value ?? null);
+const toDate = (value) => (value?.toDate ? value.toDate() : (value ?? null));
 
 const pickStats = (data = {}) => {
   const stats = emptyStats();
@@ -74,4 +74,4 @@ const createUserStatsModel = ({ db, FieldValue }) => {
   };
 };
 
-module.exports = { createUserStatsModel, STAT_KEYS, emptyStats };
+module.exports = { createUserStatsModel, STAT_KEYS };

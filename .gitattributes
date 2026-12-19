@@ -1,0 +1,3 @@
+# Text files use LF line endings on every computer, Windows included, so a
+# file never shows up as changed only because of its line endings.
+* text=auto eol=lf

@@ -232,8 +232,8 @@ single instance):
 | | `contexts/UserMetrics.jsx` | Load the caller's stats (read-only; `refreshMetrics()`) |
 | API | `utils/api.js` | `API_BASE_URL` plus the `apiClient` (adds the token) and `publicApiClient` axios instances; the **only** place the backend URL is defined |
 | | `utils/languages.js` | The supported languages and their labels; must match `backend/src/config/languages.js` |
-| Pages | `pages/*.jsx` | One per route; `SessionRefactored.jsx` is the collaborative editor (`/session/:id`) |
-| Components | `components/Session/*` | Editor toolbar, output panel, challenge modals, settings |
+| Pages | `pages/*.jsx` | One per route; `Session.jsx` is the collaborative editor (`/session/:id`) |
+| Components | `components/session/*` | Editor toolbar, output panel, challenge modals, settings |
 
 Routes: `/auth`, `/dashboard`, `/profile`, `/sessions`, `/session/:sessionId`,
 and `/whiteboard/:sessionId` are protected. `/demo`, `/standalone-editor` and

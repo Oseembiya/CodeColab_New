@@ -24,7 +24,7 @@ npm run dev
 Quick health check: open <http://localhost:3001/health>. You should see
 `{"status":"UP","timestamp":"..."}`.
 
-## 2. ESLint
+## 2. Code style: ESLint and Prettier
 
 ### What ESLint is
 
@@ -41,10 +41,11 @@ catches in this project:
 | `react/no-unescaped-entities` | A raw `'` or `"` in JSX text | VideoChat message |
 | `react-refresh/only-export-components` | Files that export components *and* other values, which breaks hot reload | `VideoChat.jsx` exported helpers, now in `utils/videoChatState.js` |
 
-Linting is different from **formatting** (Prettier: spaces, quotes, commas).
-Prettier changes how code looks; ESLint finds problems in what the code does.
+Linting is different from **formatting** (spaces, quotes, commas), which is
+Prettier's job; see [below](#formatting-with-prettier). Prettier changes how
+code looks; ESLint finds problems in what the code does.
 
-### Running it
+### Running ESLint
 
 ```bash
 cd frontend
@@ -64,7 +65,7 @@ npx eslint src scripts --fix    # in backend/
 Check a single file:
 
 ```bash
-npx eslint src/pages/whiteboard.jsx
+npx eslint src/pages/Whiteboard.jsx
 ```
 
 Most `exhaustive-deps` warnings **cannot** be auto-fixed: you have to decide
@@ -76,7 +77,7 @@ what the right fix is. The usual options:
 4. **Use a ref** for values a long-lived listener must read but must not cause re-subscription (for example `languageRef`, `peersRef`).
 5. As a last resort, `// eslint-disable-next-line react-hooks/exhaustive-deps` **with a comment explaining why**. The few remaining ones are "run once on mount" effects. The `lint` script uses `--report-unused-disable-directives`, so a disable comment that is no longer needed is itself an error.
 
-### Configuration
+### ESLint configuration
 
 | File | Notes |
 | --- | --- |
@@ -89,6 +90,36 @@ Both use ESLint 8 and the legacy `.eslintrc` format. ESLint 9 uses
 
 **Editor integration:** install the VS Code "ESLint" extension to see problems
 as you type.
+
+### Formatting with Prettier
+
+All code in the repository has one style, and Prettier applies it, so nobody
+has to format by hand. It is installed once, in the repository root:
+
+```bash
+npm install            # in the root, the first time only
+npm run format         # format everything
+npm run format:check   # only check; exits with code 1 if a file needs formatting
+```
+
+CI runs `format:check`, so run `npm run format` before you commit. Better:
+install the VS Code "Prettier" extension and turn on "Format On Save".
+
+| File | What it decides |
+| --- | --- |
+| `.prettierrc.json` | The style: 80 columns, semicolons, double quotes, trailing commas |
+| `.prettierignore` | What is left alone: lockfiles, and Markdown (Prettier pads tables until they are unreadable) |
+| `.editorconfig` | Indentation, line endings and final newline, for editors without Prettier |
+| `.gitattributes` | LF line endings on every computer, Windows included |
+
+### Names
+
+- React components and pages: `PascalCase.jsx`, named after the component they export (`LiveSessions.jsx`). A page's CSS file has the same name (the standalone pages share `Session.css` and `Whiteboard.css`).
+- Everything else (`utils/`, `services/`, backend files): `camelCase.js`.
+- Folders: lowercase (`components/session/`).
+
+Match upper and lower case exactly in imports. Windows does not care, but the
+Linux machines that run CI do.
 
 ## 3. Building
 
@@ -158,9 +189,10 @@ Runs on every push to a branch other than `main`, on every pull request into
 
 | Job | Steps |
 | --- | --- |
+| Formatting | `npm ci` (root) → `npm run format:check` |
 | Backend | `npm ci` → lint → unit + integration tests with coverage |
 | Frontend | `npm ci` → lint → unit + component tests with coverage → production build |
-| End-to-end and security rules | only after both pass: Java 21, emulators (cached), Chromium → rules tests → Playwright tests |
+| End-to-end and security rules | only after the backend and frontend jobs pass: Java 25, emulators (cached), Chromium → rules tests → Playwright tests |
 
 Coverage reports and, for failed end-to-end tests, screenshots, videos and
 traces are uploaded as **artifacts** on the run's page (kept 7 days).
@@ -168,6 +200,7 @@ traces are uploaded as **artifacts** on the run's page (kept 7 days).
 Run the same checks locally before pushing:
 
 ```bash
+npm ci && npm run format:check
 (cd backend && npm ci && npm run lint && npm test) && \
 (cd frontend && npm ci && npm run lint && npm test && npm run build)
 (cd e2e && npm ci && npm run test:rules && npm test)   # needs Java
