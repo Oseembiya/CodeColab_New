@@ -16,7 +16,7 @@
     "@firebase/rules-unit-testing": "^5.0.2",
     "@playwright/test": "^1.66.0",
     "firebase": "^12.19.0",
-    "firebase-tools": "^15.39.0",
+    "firebase-tools": "^15.40.0",
     "picomatch": "^4.0.7"
   }
 }
