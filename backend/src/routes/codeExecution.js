@@ -1,128 +1,100 @@
+// Code execution: /api/code
+// Runs code through the Judge0 API (hosted on RapidAPI). The RapidAPI key
+// stays on the server; the browser only ever talks to this route.
 const express = require("express");
-const router = express.Router();
 const axios = require("axios");
+const rateLimit = require("express-rate-limit");
+const { LANGUAGES, normalizeLanguage } = require("../config/languages");
 
-// Add axios to package.json dependencies
-// npm install axios
+const router = express.Router();
 
 const JUDGE0_API_URL =
   process.env.JUDGE0_API_URL || "https://judge0-ce.p.rapidapi.com";
+const JUDGE0_HOST = new URL(JUDGE0_API_URL).host;
 
-// Sanitize the API key to remove any potential whitespace or invalid characters
-const JUDGE0_API_KEY = process.env.RAPIDAPI_KEY
+// Strip whitespace / non-printable characters that break the HTTP header.
+const RAPIDAPI_KEY = process.env.RAPIDAPI_KEY
   ? process.env.RAPIDAPI_KEY.trim().replace(/[^\x20-\x7E]/g, "")
   : null;
 
-router.post("/execute", async (req, res) => {
-  console.log("API request received at /api/code/execute");
+const POLL_INTERVAL_MS = 1000;
+const MAX_POLLS = 10;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// This route needs no login (the /demo editor uses it), so without a limit
+// anyone could loop requests and use up the paid RapidAPI quota.
+const executeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10, // runs per IP per minute
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    status: "error",
+    message: "Too many code runs. Please wait a minute and try again.",
+  },
+});
+
+router.post("/execute", executeLimiter, async (req, res) => {
+  if (!RAPIDAPI_KEY) {
+    return res.status(500).json({
+      status: "error",
+      message: "Code execution is not configured (RAPIDAPI_KEY is missing)",
+    });
+  }
+
+  const { code, language, stdin } = req.body || {};
+
+  if (!code) {
+    return res
+      .status(400)
+      .json({ status: "error", message: "No code provided" });
+  }
+
+  // Editor language -> Judge0 language id (shared list: config/languages.js)
+  const languageId = LANGUAGES[normalizeLanguage(language)];
+  if (!languageId) {
+    return res.status(400).json({
+      status: "error",
+      message: `Unsupported language: ${language}`,
+    });
+  }
+
+  const headers = {
+    "X-RapidAPI-Key": RAPIDAPI_KEY,
+    "X-RapidAPI-Host": JUDGE0_HOST,
+    "Content-Type": "application/json",
+  };
+
   try {
-    // Check if API key is configured
-    if (!JUDGE0_API_KEY) {
-      return res.status(500).json({
-        status: "error",
-        message:
-          "RapidAPI key is not configured. Please set RAPIDAPI_KEY environment variable.",
-      });
-    }
-
-    console.log("Using Judge0 API URL:", JUDGE0_API_URL);
-    console.log("RapidAPI Key length:", JUDGE0_API_KEY.length);
-
-    const { code, language } = req.body;
-
-    if (!code) {
-      return res.status(400).json({
-        status: "error",
-        message: "No code provided",
-      });
-    }
-
-    // Map frontend language to Judge0 language ID
-    const languageId = mapLanguageToJudge0Id(language);
-    console.log(`Executing ${language} code (language ID: ${languageId})`);
-
-    // Submit code to Judge0
     const submission = await axios.post(
       `${JUDGE0_API_URL}/submissions`,
-      {
-        source_code: code,
-        language_id: languageId,
-        stdin: req.body.stdin || "",
-      },
-      {
-        headers: {
-          "X-RapidAPI-Key": JUDGE0_API_KEY,
-          "X-RapidAPI-Host": "judge0-ce.p.rapidapi.com",
-          "Content-Type": "application/json",
-        },
-      }
+      { source_code: code, language_id: languageId, stdin: stdin || "" },
+      { headers },
     );
+    const { token } = submission.data;
 
-    // Get submission token
-    const token = submission.data.token;
-    console.log("Submission token:", token);
-
-    // Wait for execution to complete
+    // Judge0 status ids 1 and 2 mean "In Queue" and "Processing".
     let result;
-    let attempts = 0;
-
+    let polls = 0;
     do {
-      await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait 1 second
+      await sleep(POLL_INTERVAL_MS);
       result = await axios.get(`${JUDGE0_API_URL}/submissions/${token}`, {
-        headers: {
-          "X-RapidAPI-Key": JUDGE0_API_KEY,
-          "X-RapidAPI-Host": "judge0-ce.p.rapidapi.com",
-        },
+        headers,
       });
-      attempts++;
-      console.log(
-        `Attempt ${attempts}: Status ID ${result.data.status.id} (${result.data.status.description})`
-      );
-    } while (result.data.status.id <= 2 && attempts < 10); // Processing or In Queue
+      polls++;
+    } while (result.data.status.id <= 2 && polls < MAX_POLLS);
 
     res.json(result.data);
   } catch (error) {
-    console.error("Code execution error:", error);
-
-    if (error.response) {
-      console.error("Error response data:", error.response.data);
-      console.error("Error status:", error.response.status);
-      console.error("Error headers:", error.response.headers);
-
-      return res.status(error.response.status || 500).json({
-        status: "error",
-        message: "Failed to execute code",
-        details: error.message,
-        rapidapi_error: error.response.data,
-      });
-    }
-
-    console.error(
-      "RapidAPI Key length:",
-      JUDGE0_API_KEY ? JUDGE0_API_KEY.length : 0
-    );
-    console.error("Judge0 API URL:", JUDGE0_API_URL);
-
-    res.status(500).json({
+    console.error("Code execution error:", error.message);
+    const status = error.response?.status || 500;
+    res.status(status).json({
       status: "error",
       message: "Failed to execute code",
-      details: error.message,
+      details: error.response?.data?.message || error.message,
     });
   }
 });
-
-// Helper function to map frontend languages to Judge0 language IDs
-function mapLanguageToJudge0Id(language) {
-  const languageMap = {
-    javascript: 63, // JavaScript Node.js
-    typescript: 74, // TypeScript
-    python: 71, // Python 3
-    java: 62, // Java
-    cpp: 54, // C++
-    csharp: 51, // C#
-  };
-
-  return languageMap[language] || 63; // Default to JavaScript
-}
 
 module.exports = router;

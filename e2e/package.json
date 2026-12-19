@@ -1,0 +1,22 @@
+{
+  "name": "codecolab-e2e",
+  "private": true,
+  "description": "End-to-end (Playwright) and security rules tests for CodeColab, run against local Firebase emulators",
+  "scripts": {
+    "test": "firebase emulators:exec --config ../firebase.json --project demo-codecolab --only auth,firestore \"playwright test\"",
+    "test:rules": "firebase emulators:exec --config ../firebase.json --project demo-codecolab --only firestore,storage \"node --test rules/firestore.rules.test.js rules/storage.rules.test.js\"",
+    "test:ui": "firebase emulators:exec --config ../firebase.json --project demo-codecolab --only auth,firestore \"playwright test --ui\"",
+    "emulators": "firebase emulators:start --config ../firebase.json --project demo-codecolab --only auth,firestore,storage",
+    "report": "playwright show-report"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "@playwright/test": "^1.66.0",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.39.0",
+    "picomatch": "^4.0.7"
+  }
+}

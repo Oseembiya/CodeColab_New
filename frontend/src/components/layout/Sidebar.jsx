@@ -4,7 +4,6 @@ import {
   FaHome,
   FaCode,
   FaChalkboard,
-  FaSignInAlt,
   FaSignOutAlt,
   FaBars,
   FaTimes,
@@ -13,7 +12,7 @@ import {
   FaUser,
   FaList,
 } from "react-icons/fa";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../contexts/Auth";
 import "../../styles/components/Sidebar.css";
 
 const Sidebar = ({ onFoldChange }) => {

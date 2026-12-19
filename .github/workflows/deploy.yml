@@ -1,0 +1,142 @@
+name: Deploy
+
+# Every push to main: run the whole CI workflow first, and deploy only if all
+# of it passes. A failing test therefore blocks the deploy.
+on:
+  push:
+    branches: [main]
+  # Manual re-deploy from the Actions tab (it still runs CI first).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel a deploy halfway; a newer push waits for it instead.
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy-rules:
+    name: Deploy Firestore and Storage rules
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # Needs the FIREBASE_DEPLOY_SERVICE_ACCOUNT secret (a service account
+      # key with the "Firebase Rules Admin" role, see docs/DEVELOPMENT.md).
+      # Without it this step is skipped with a warning.
+      - name: Deploy rules
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$SERVICE_ACCOUNT" ] || [ -z "$PROJECT_ID" ]; then
+            echo "::warning::FIREBASE_DEPLOY_SERVICE_ACCOUNT or VITE_FIREBASE_PROJECT_ID is not set. Skipping the rules deploy."
+            exit 0
+          fi
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@15 deploy --only firestore:rules,storage \
+            --project "$PROJECT_ID" --non-interactive
+          rm -f "$GOOGLE_APPLICATION_CREDENTIALS"
+
+  deploy-backend:
+    name: Deploy backend (Render)
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+
+    steps:
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK is not set. Skipping Render deploy."
+            exit 0
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK"
+          echo "Render deploy triggered."
+
+  deploy-frontend:
+    name: Deploy frontend (Netlify)
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build for production
+        working-directory: frontend
+        run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          # The app reads VITE_API_URL; the GitHub secret keeps its old name.
+          VITE_API_URL: ${{ secrets.VITE_PRODUCTION_API_URL }}
+
+      - name: Deploy to Netlify
+        run: npx --yes netlify-cli@23 deploy --prod --dir=frontend/dist --message "Deploy from GitHub Actions (${{ github.sha }})"
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+  smoke-check:
+    name: Check the live site
+    needs: [deploy-backend, deploy-frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Render keeps serving the old version until the new one is healthy,
+      # so this mainly catches a backend that is down altogether.
+      - name: Backend health
+        env:
+          API_URL: ${{ secrets.VITE_PRODUCTION_API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::warning::VITE_PRODUCTION_API_URL is not set. Skipping."
+            exit 0
+          fi
+          for attempt in $(seq 1 10); do
+            if curl -fsS "$API_URL/health"; then exit 0; fi
+            echo "Not up yet (attempt $attempt), waiting 30 s..."
+            sleep 30
+          done
+          echo "::error::$API_URL/health did not answer"
+          exit 1

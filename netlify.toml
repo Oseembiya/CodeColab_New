@@ -1,9 +1,3 @@
-# SPA redirect for client-side routing
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
-
 # Cache-Control headers for static assets
 [[headers]]
   for = "/*.js"
@@ -70,6 +64,9 @@
   [headers.values]
     Cache-Control = "public, max-age=3600"
 
+# Netlify uses the FIRST redirect that matches, so specific rules come first
+# and the SPA catch-all comes last.
+
 # Proxy for API requests
 [[redirects]]
   from = "/api/*"
@@ -77,20 +74,6 @@
   status = 200
   force = true
   headers = { X-Proxied-By = "Netlify" }
-
-# Direct proxy for Judge0 API requests to RapidAPI
-[[redirects]]
-  from = "/judge0-proxy/*"
-  to = "https://judge0-ce.p.rapidapi.com/:splat"
-  status = 200
-  force = true
-  [redirects.headers]
-    X-Proxied-By = "Netlify"
-    X-RapidAPI-Host = "judge0-ce.p.rapidapi.com"
-    X-RapidAPI-Key = "364315ccbdmshfca9834d3b458b0p1688e8jsn5a98fc87204d"
-    Access-Control-Allow-Origin = "*"
-    Access-Control-Allow-Headers = "X-RapidAPI-Host, X-RapidAPI-Key, Content-Type"
-    Access-Control-Allow-Methods = "GET, POST, OPTIONS"
 
 # Proxy for Socket.IO
 [[redirects]]
@@ -100,17 +83,8 @@
   force = true
   headers = { X-Proxied-By = "Netlify" }
 
-# Proxy for PeerJS
+# SPA fallback for client-side routing (must stay last: it matches everything)
 [[redirects]]
-  from = "/peerjs/*"
-  to = "https://codecolab-852p.onrender.com/peerjs/:splat"
+  from = "/*"
+  to = "/index.html"
   status = 200
-  force = true
-  headers = { X-Proxied-By = "Netlify" }
-
-# Support WebSocket connections for PeerJS
-[[redirects]]
-  from = "/peerjs/*"
-  to = "wss://codecolab-852p.onrender.com/peerjs/:splat"
-  status = 101
-  force = true 

@@ -1,20 +1,51 @@
-const { db } = require("../config/firebase");
+// Real-time collaboration over Socket.IO.
+//
+// Identity: the client sends its Firebase ID token in the connection
+// handshake (`auth: { token }`). The middleware below verifies it once and
+// stores the result in `socket.data.user`. Handlers only ever trust that
+// verified user, never a uid/userId sent inside an event payload.
+//
+// Anonymous sockets (no token) may connect, but can only receive the
+// platform-wide stats. Everything about a session requires a signed-in user
+// who is a participant of that session (same rule as the REST API).
+//
+// Ending a session is NOT a socket event: it goes through the REST route
+// POST /api/sessions/:id/end, which notifies clients via ./notify.js.
+//
+// Database access goes through the models (../models), which are passed in
+// so tests can use in-memory fakes.
+const { userRoom } = require("./notify");
+const { STATUS, LIMITS } = require("../models/sessions");
+const { normalizeLanguage } = require("../config/languages");
 
-// Socket event handlers
-const setupSocketHandlers = (io) => {
-  // Active users in each session
-  const activeUsers = new Map();
+const STATS_INTERVAL_MS = 30 * 1000;
+const CODE_SAVE_DEBOUNCE_MS = 2 * 1000;
+const MS_PER_HOUR = 60 * 60 * 1000;
 
-  // Active user-session pairs to prevent duplicate joins
-  const activeUserSessions = new Set();
+const countLines = (text) => (text ? text.split("\n").length : 0);
 
-  // Track authentication attempts to prevent spamming
-  const authAttempts = new Map();
+const setupSocketHandlers = (
+  io,
+  {
+    // Loaded lazily, so tests that pass both never touch real Firebase.
+    models = require("../models"),
+    auth = require("../config/firebase").auth,
+    // Overridable so tests do not have to wait 2 s / 30 s.
+    statsIntervalMs = STATS_INTERVAL_MS,
+    codeSaveDebounceMs = CODE_SAVE_DEBOUNCE_MS,
+  } = {},
+) => {
+  // ---------------------------------------------------------------------
+  // In-memory state (per server process)
+  // ---------------------------------------------------------------------
+  const activeUsers = new Map(); // sessionId -> Map(socketId -> participant)
+  const whiteboardStates = new Map(); // sessionId -> fabric objects[] (memory only)
+  const lineCounts = new Map(); // sessionId -> highest line count seen
+  const pendingCodeSaves = new Map(); // sessionId -> { timer, code }
+  const presence = new Map(); // "sessionId|uid" -> time the user arrived (ms)
+  const pendingStats = new Map(); // uid -> { linesOfCode, hoursSpent }
+  let pendingPlatformLines = 0;
 
-  // Reference to platform metrics in Firestore
-  const platformMetricsRef = db.collection("platformMetrics").doc("global");
-
-  // Global stats tracker
   let globalStats = {
     activeSessions: 0,
     collaboratingUsers: 0,
@@ -22,956 +53,499 @@ const setupSocketHandlers = (io) => {
     lastUpdated: new Date(),
   };
 
-  // Track whiteboard state for each session
-  const whiteboardStates = new Map();
+  // ---------------------------------------------------------------------
+  // Stats: counted in memory, written to Firestore every statsIntervalMs.
+  // Batching keeps database writes low (one per user per interval at most,
+  // instead of one per keystroke).
+  // ---------------------------------------------------------------------
+  const addPendingStat = (uid, key, amount) => {
+    if (!(amount > 0)) return;
+    const stats = pendingStats.get(uid) || { linesOfCode: 0, hoursSpent: 0 };
+    stats[key] += amount;
+    pendingStats.set(uid, stats);
+  };
 
-  // Load existing metrics from Firestore on startup
-  platformMetricsRef
-    .get()
-    .then((doc) => {
-      if (doc.exists) {
-        // Initialize with stored metrics
-        const storedMetrics = doc.data();
-        globalStats = {
-          ...globalStats,
-          ...storedMetrics,
-          lastUpdated: new Date(), // Reset the timestamp to now
-        };
-      } else {
-        // First time - create the document
-        platformMetricsRef
-          .set(globalStats)
-          .then(() => console.log("Initialized platform metrics in Firestore"))
-          .catch((err) =>
-            console.error("Error initializing platform metrics:", err)
-          );
+  const flushStats = async () => {
+    const writes = [];
+    if (pendingPlatformLines > 0) {
+      writes.push(models.platformMetrics.addLinesOfCode(pendingPlatformLines));
+      pendingPlatformLines = 0;
+    }
+    for (const [uid, deltas] of pendingStats) {
+      writes.push(models.userStats.increment(uid, deltas));
+    }
+    pendingStats.clear();
+
+    for (const result of await Promise.allSettled(writes)) {
+      if (result.status === "rejected") {
+        console.error("Error saving stats:", result.reason);
       }
+    }
+  };
+
+  // Time spent in a session counts from the user's first tab joining the
+  // room until their last tab leaves it (two tabs do not count double).
+  const presenceKey = (sessionId, uid) => `${sessionId}|${uid}`;
+
+  const userStillInSession = (sessionId, uid) =>
+    [...(activeUsers.get(sessionId)?.values() || [])].some((p) => p.id === uid);
+
+  const startPresence = (sessionId, uid) => {
+    const key = presenceKey(sessionId, uid);
+    if (!presence.has(key)) presence.set(key, Date.now());
+  };
+
+  const endPresence = (sessionId, uid) => {
+    const key = presenceKey(sessionId, uid);
+    const since = presence.get(key);
+    if (since === undefined) return;
+    presence.delete(key);
+    addPendingStat(uid, "hoursSpent", (Date.now() - since) / MS_PER_HOUR);
+  };
+
+  // Only the running total survives a restart; the live counts start at 0.
+  models.platformMetrics
+    .getTotalLinesOfCode()
+    .then((total) => {
+      globalStats.totalLinesOfCode += total;
     })
     .catch((err) => console.error("Error loading platform metrics:", err));
 
-  // Function to update global stats
   const updateGlobalStats = () => {
-    // Count active sessions
-    const uniqueSessionIds = new Set();
-    for (const userSession of activeUserSessions) {
-      const [, sessionId] = userSession.split(":");
-      uniqueSessionIds.add(sessionId);
+    let collaboratingUsers = 0;
+    for (const users of activeUsers.values()) {
+      collaboratingUsers += new Set([...users.values()].map((u) => u.id)).size;
     }
 
-    // Update current metrics
-    globalStats.activeSessions = uniqueSessionIds.size;
-    globalStats.collaboratingUsers = activeUserSessions.size;
-    globalStats.lastUpdated = new Date();
-
-    // Save metrics to Firestore
-    platformMetricsRef
-      .set(globalStats, { merge: true })
-      .catch((err) => console.error("Error saving platform metrics:", err));
-
-    // Broadcast updated stats to all connected clients
+    globalStats = {
+      ...globalStats,
+      activeSessions: activeUsers.size,
+      collaboratingUsers,
+      lastUpdated: new Date(),
+    };
     io.emit("global-stats", globalStats);
+    flushStats();
   };
 
-  // Update stats periodically
-  setInterval(updateGlobalStats, 30000); // Update every 30 seconds
+  const statsInterval = setInterval(updateGlobalStats, statsIntervalMs);
 
-  // Save historical metrics data daily
-  const saveHistoricalMetrics = () => {
-    const now = new Date();
-    const timestamp = now.toISOString().split("T")[0]; // YYYY-MM-DD format
+  // ---------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------
 
-    db.collection("Platform-Metrics-History")
-      .doc(timestamp)
-      .set(
-        {
-          timestamp: now,
-          activeSessions: globalStats.activeSessions,
-          collaboratingUsers: globalStats.collaboratingUsers,
-          totalLinesOfCode: globalStats.totalLinesOfCode,
-        },
-        { merge: true }
-      )
-      .then(() => console.log(`Saved historical metrics for ${timestamp}`))
-      .catch((err) => console.error("Error saving historical metrics:", err));
+  const saveCodeNow = async (sessionId, code) => {
+    try {
+      await models.sessions.saveCode(sessionId, code);
+    } catch (error) {
+      console.error(`Failed to save code for session ${sessionId}:`, error);
+    }
   };
 
-  // Schedule daily metrics snapshot at midnight
-  const scheduleHistoricalSave = () => {
-    const now = new Date();
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(0, 0, 0, 0);
-
-    const timeUntilMidnight = tomorrow - now;
-    console.log(
-      `Scheduling historical metrics save in ${Math.round(
-        timeUntilMidnight / 1000 / 60
-      )} minutes`
-    );
-
-    setTimeout(() => {
-      saveHistoricalMetrics();
-      // Schedule next save
-      setInterval(saveHistoricalMetrics, 24 * 60 * 60 * 1000); // Every 24 hours
-    }, timeUntilMidnight);
+  // Save the latest code once edits pause for a moment.
+  const scheduleCodeSave = (sessionId, code) => {
+    clearTimeout(pendingCodeSaves.get(sessionId)?.timer);
+    const timer = setTimeout(() => {
+      pendingCodeSaves.delete(sessionId);
+      saveCodeNow(sessionId, code);
+    }, codeSaveDebounceMs);
+    pendingCodeSaves.set(sessionId, { timer, code });
   };
 
-  // Start the scheduling
-  scheduleHistoricalSave();
+  // Forget per-session data once nobody is left in it.
+  const cleanupSession = (sessionId) => {
+    activeUsers.delete(sessionId);
+    whiteboardStates.delete(sessionId);
+    lineCounts.delete(sessionId);
+  };
 
+  const sessionUsers = (sessionId) =>
+    Array.from(activeUsers.get(sessionId)?.values() || []);
+
+  // Add objects to a session's stored whiteboard, replacing any with the same id.
+  const upsertWhiteboardObjects = (sessionId, objects) => {
+    if (!whiteboardStates.has(sessionId)) whiteboardStates.set(sessionId, []);
+    const state = whiteboardStates.get(sessionId);
+    for (const obj of objects) {
+      const index = state.findIndex((existing) => existing.id === obj.id);
+      if (index >= 0) state[index] = obj;
+      else state.push(obj);
+    }
+  };
+
+  const generateObjectId = () =>
+    `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+
+  // ---------------------------------------------------------------------
+  // Handshake authentication
+  // ---------------------------------------------------------------------
+  io.use(async (socket, next) => {
+    socket.data.user = null;
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(); // anonymous: stats only
+
+    try {
+      const decoded = await auth.verifyIdToken(token);
+      socket.data.user = {
+        uid: decoded.uid,
+        name: decoded.name || null,
+        email: decoded.email || null,
+        picture: decoded.picture || null,
+      };
+      next();
+    } catch {
+      next(new Error("Unauthorized: invalid token"));
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Per-connection handlers
+  // ---------------------------------------------------------------------
   io.on("connection", (socket) => {
     let currentSessionId = null;
-    let currentUser = null;
 
-    // Listen for global stats requests
+    const fail = (message) => socket.emit("error", { message });
+    const user = () => socket.data.user;
+
+    // Personal room, so REST routes can notify this user (all their tabs).
+    if (user()) socket.join(userRoom(user().uid));
+    const userTag = () => ({
+      id: user().uid,
+      name: activeUsers.get(currentSessionId)?.get(socket.id)?.name,
+    });
+
+    // Guard for events that only make sense inside a joined session.
+    const requireSession = () => {
+      if (!currentSessionId) {
+        fail("You must join a session first");
+        return false;
+      }
+      return true;
+    };
+
+    const leaveCurrentSession = () => {
+      const sessionId = currentSessionId;
+      if (!sessionId) return;
+      currentSessionId = null;
+      socket.leave(sessionId);
+
+      const users = activeUsers.get(sessionId);
+      if (!users) return;
+      users.delete(socket.id);
+      if (!userStillInSession(sessionId, user().uid)) {
+        endPresence(sessionId, user().uid);
+      }
+      if (users.size === 0) cleanupSession(sessionId);
+      else io.to(sessionId).emit("users-update", sessionUsers(sessionId));
+    };
+
+    // Shared by "join-session" and "authenticate": check access, join the
+    // room and register presence. Returns true on success.
+    const joinSessionRoom = async (sessionId, displayName) => {
+      if (!user()) {
+        fail("You must be signed in to join a session");
+        return false;
+      }
+      if (!sessionId || typeof sessionId !== "string") {
+        fail("Session ID is required");
+        return false;
+      }
+
+      // Already in this session on this socket (e.g. after switching between
+      // the editor and the whiteboard): nothing to check again, but send the
+      // participant list so the page that just opened can show it.
+      if (
+        currentSessionId === sessionId &&
+        activeUsers.get(sessionId)?.has(socket.id)
+      ) {
+        socket.emit("users-update", sessionUsers(sessionId));
+        return true;
+      }
+
+      const session = await models.sessions.findById(sessionId);
+      if (!session) {
+        fail("Session not found");
+        return false;
+      }
+      if (!session.participants.includes(user().uid)) {
+        fail("Access denied: you are not a participant in this session");
+        return false;
+      }
+      if (session.status === STATUS.ENDED) {
+        fail("This session has ended");
+        return false;
+      }
+
+      // Start the lines-of-code count from the current code, so a restart
+      // (or the room emptying) does not count existing lines again.
+      if (!lineCounts.has(sessionId)) {
+        const code =
+          pendingCodeSaves.get(sessionId)?.code ??
+          (await models.sessions.getCode(session));
+        if (!lineCounts.has(sessionId)) {
+          lineCounts.set(sessionId, countLines(code));
+        }
+      }
+
+      if (currentSessionId && currentSessionId !== sessionId) {
+        leaveCurrentSession();
+      }
+
+      currentSessionId = sessionId;
+      socket.join(sessionId);
+
+      if (!activeUsers.has(sessionId)) activeUsers.set(sessionId, new Map());
+      activeUsers.get(sessionId).set(socket.id, {
+        id: user().uid,
+        // The display name is cosmetic; the uid always comes from the token.
+        name: user().name || displayName || user().email || "Anonymous",
+        avatar: user().picture,
+        socketId: socket.id,
+        isActive: true,
+        isHost: session.createdBy === user().uid,
+      });
+      startPresence(sessionId, user().uid);
+
+      io.to(sessionId).emit("users-update", sessionUsers(sessionId));
+      return true;
+    };
+
+    // --- Stats -----------------------------------------------------------
     socket.on("request-global-stats", () => {
-      // Send current stats to the requesting client
       socket.emit("global-stats", globalStats);
     });
 
-    // Handle user authentication and joining session
-    socket.on("authenticate", async (data) => {
+    // --- Joining and leaving ---------------------------------------------
+    socket.on("join-session", async (sessionId) => {
       try {
-        const { sessionId, user } = data;
-
-        if (!sessionId || !user) {
-          socket.emit("error", {
-            message: "Session ID and user data are required",
-          });
-          return;
+        if (await joinSessionRoom(sessionId)) {
+          socket.emit("joined-session-room", { sessionId });
         }
-
-        console.log(`User ${user.uid} authenticating for session ${sessionId}`);
-
-        // Throttle authentication attempts
-        const now = Date.now();
-        const authKey = `${user.uid}:${sessionId}:${socket.id}`;
-
-        if (authAttempts.has(authKey)) {
-          const lastAttempt = authAttempts.get(authKey);
-          const timeSinceLastAttempt = now - lastAttempt;
-
-          // If less than 5 seconds since last attempt, ignore this call
-          if (timeSinceLastAttempt < 5000) {
-            console.log(
-              `Throttling auth attempt for ${authKey}, only ${timeSinceLastAttempt}ms since last attempt`
-            );
-            return;
-          }
-        }
-
-        // Update last attempt time
-        authAttempts.set(authKey, now);
-
-        // Clean up old auth attempts (older than 1 minute)
-        const toDelete = [];
-        for (const [key, timestamp] of authAttempts.entries()) {
-          if (now - timestamp > 60000) {
-            toDelete.push(key);
-          }
-        }
-
-        toDelete.forEach((key) => authAttempts.delete(key));
-
-        // Check if this user is already in this session (prevent duplicate joins)
-        const userSessionKey = `${user.uid}:${sessionId}`;
-        if (activeUserSessions.has(userSessionKey)) {
-          console.log(
-            `User ${user.uid} already in session ${sessionId}, updating socket ID`
-          );
-
-          // Just update the socket ID mapping
-          if (activeUsers.has(sessionId)) {
-            const users = activeUsers.get(sessionId);
-            // Find and update any previous entries for this user
-            let existingSocketFound = false;
-            for (const [existingSocketId, userData] of users.entries()) {
-              if (userData.id === user.uid) {
-                if (existingSocketId !== socket.id) {
-                  console.log(
-                    `Updating socket ID from ${existingSocketId} to ${socket.id} for user ${user.uid}`
-                  );
-                  users.delete(existingSocketId);
-                  existingSocketFound = true;
-                } else {
-                  console.log(
-                    `User ${user.uid} already has correct socket ID ${socket.id}`
-                  );
-                }
-                break;
-              }
-            }
-
-            if (!existingSocketFound) {
-              console.log(
-                `No existing socket found for user ${user.uid}, adding new mapping`
-              );
-            }
-          }
-        } else {
-          console.log(
-            `User ${user.uid} joined session ${sessionId} (new user-session pair)`
-          );
-          activeUserSessions.add(userSessionKey);
-        }
-
-        // Store user data
-        currentUser = user;
-        currentSessionId = sessionId;
-
-        // Join the session room
-        socket.join(sessionId);
-
-        // Add user to active users for this session
-        if (!activeUsers.has(sessionId)) {
-          activeUsers.set(sessionId, new Map());
-        }
-
-        activeUsers.get(sessionId).set(socket.id, {
-          id: user.uid,
-          name: user.displayName || user.email,
-          avatar: user.photoURL,
-          socketId: socket.id,
-          isActive: true,
-          isHost: false, // Can set host based on session creator
-        });
-
-        // Notify all users in the session about the updated user list
-        const sessionUsers = Array.from(activeUsers.get(sessionId).values());
-
-        console.log(
-          `Emitting users-update with ${sessionUsers.length} users for session ${sessionId}`
-        );
-        io.to(sessionId).emit("users-update", sessionUsers);
-
-        // Notify the user that they've successfully joined
-        socket.emit("joined-session", {
-          sessionId,
-          users: sessionUsers,
-        });
       } catch (error) {
-        console.error("Authentication error:", error);
-        socket.emit("error", { message: "Failed to authenticate" });
+        console.error("join-session failed:", error);
+        fail("Failed to join session");
       }
     });
 
-    // Handle end-session event - sent by the owner to notify all participants
-    socket.on("end-session", async (data) => {
+    socket.on("authenticate", async (data = {}) => {
       try {
-        const { sessionId, userId } = data;
-
-        if (!sessionId) {
-          socket.emit("error", { message: "Session ID is required" });
-          return;
-        }
-
-        console.log(`User ${userId} requesting to end session ${sessionId}`);
-
-        // Verify if the user is the session owner
-        const sessionRef = db.collection("sessions").doc(sessionId);
-        const sessionDoc = await sessionRef.get();
-
-        if (!sessionDoc.exists) {
-          socket.emit("error", { message: "Session not found" });
-          return;
-        }
-
-        const sessionData = sessionDoc.data();
-        if (sessionData.createdBy !== userId) {
-          socket.emit("error", {
-            message: "Only the session owner can end the session",
+        const { sessionId } = data;
+        if (await joinSessionRoom(sessionId, data.user?.displayName)) {
+          socket.emit("joined-session", {
+            sessionId,
+            users: sessionUsers(sessionId),
           });
-          return;
         }
-
-        // Update the session in the database
-        await sessionRef.update({
-          isActive: false,
-          status: "ended",
-          updatedAt: new Date(),
-        });
-        console.log(
-          `Updated session ${sessionId} status to ended in the database`
-        );
-
-        // Count how many clients will receive this notification
-        const room = io.sockets.adapter.rooms.get(sessionId);
-        const clientCount = room ? room.size : 0;
-        console.log(
-          `Broadcasting session-ended event to ${clientCount} clients in room ${sessionId}`
-        );
-
-        // Notify all users in the session that it has ended
-        io.to(sessionId).emit("session-ended", {
-          sessionId,
-          message: "The session owner has ended this session",
-          endedBy: userId,
-        });
-
-        // Also log all socket IDs who should receive this
-        if (room) {
-          const socketIds = Array.from(room);
-          console.log(
-            `Socket IDs in room ${sessionId}: ${socketIds.join(", ")}`
-          );
-        }
-
-        console.log(
-          `Session ${sessionId} has been ended by ${userId}, notified all participants`
-        );
       } catch (error) {
-        console.error("Error ending session:", error);
-        socket.emit("error", { message: "Failed to end session" });
+        console.error("authenticate failed:", error);
+        fail("Failed to authenticate");
       }
     });
 
-    // Handle join-session event
-    socket.on("join-session", (sessionId) => {
-      if (!sessionId) {
-        socket.emit("error", { message: "Session ID is required" });
-        return;
-      }
-
-      console.log(`Socket ${socket.id} joining session room: ${sessionId}`);
-
-      // Set the current session ID for this socket
-      currentSessionId = sessionId;
-
-      // Join the session room
-      socket.join(sessionId);
-
-      // Notify the client they've joined the session
-      socket.emit("joined-session-room", { sessionId });
+    socket.on("leave-session", () => {
+      leaveCurrentSession();
     });
 
-    // Handle leave-session event
-    socket.on("leave-session", (data) => {
-      const { sessionId, userId } = data;
+    socket.on("disconnect", () => {
+      leaveCurrentSession();
+    });
 
-      if (!sessionId) {
-        socket.emit("error", { message: "Session ID is required" });
-        return;
+    socket.on("get-users", () => {
+      if (!requireSession()) return;
+      socket.emit("users-update", sessionUsers(currentSessionId));
+    });
+
+    // --- Code editor -------------------------------------------------------
+    socket.on("code-change", (data = {}) => {
+      if (!requireSession()) return;
+      if (typeof data.content !== "string") return;
+      if (Buffer.byteLength(data.content) > LIMITS.codeBytes) {
+        return fail("The code is too large to save (limit: 900 KB)");
       }
 
-      console.log(`User ${userId || "unknown"} leaving session ${sessionId}`);
+      // Lines-of-code stats: count growth beyond the highest size seen, and
+      // credit it to the user who typed it.
+      const lineCount = countLines(data.content);
+      const previous = lineCounts.get(currentSessionId) ?? 0;
+      if (lineCount > previous) {
+        const added = lineCount - previous;
+        lineCounts.set(currentSessionId, lineCount);
+        globalStats.totalLinesOfCode += added;
+        pendingPlatformLines += added;
+        addPendingStat(user().uid, "linesOfCode", added);
+      }
 
-      // Leave the socket room
-      socket.leave(sessionId);
+      socket
+        .to(currentSessionId)
+        .emit("code-update", { ...data, user: userTag() });
+      scheduleCodeSave(currentSessionId, data.content);
+    });
 
-      // Clean up user data if we have it
-      if (activeUsers.has(sessionId)) {
-        const users = activeUsers.get(sessionId);
+    // Saved too, so someone joining later gets the current language.
+    socket.on("language-change", async (data = {}) => {
+      if (!requireSession()) return;
+      const sessionId = currentSessionId;
+      const language = normalizeLanguage(data.language);
+      if (!language) return fail("Unsupported language");
 
-        // Find user by socket ID or provided userID
-        let removedUser = userId
-          ? Array.from(users.values()).find((u) => u.id === userId)
-          : Array.from(users.values()).find((u) => u.socketId === socket.id);
+      socket
+        .to(sessionId)
+        .emit("language-change", { ...data, language, user: userTag() });
 
-        // If we couldn't find the user but have a userId, create a temporary user object
-        // for cleanup purposes
-        if (!removedUser && userId) {
-          removedUser = { id: userId };
-          console.log(`Creating temporary user object for cleanup: ${userId}`);
+      try {
+        await models.sessions.setLanguage(sessionId, language);
+      } catch (error) {
+        console.error(`Failed to save language for ${sessionId}:`, error);
+      }
+    });
+
+    socket.on("challenge-selected", (data = {}) => {
+      if (!requireSession()) return;
+      socket
+        .to(currentSessionId)
+        .emit("challenge-selected", { ...data, user: userTag() });
+    });
+
+    socket.on("challenge-closed", (data = {}) => {
+      if (!requireSession()) return;
+      socket
+        .to(currentSessionId)
+        .emit("challenge-closed", { ...data, user: userTag() });
+    });
+
+    // --- Whiteboard (kept in memory only) ----------------------------------
+    socket.on("whiteboard-draw", (data = {}) => {
+      if (!requireSession()) return;
+      const enriched = { ...data, user: userTag() };
+
+      if (Array.isArray(enriched.objects)) {
+        for (const obj of enriched.objects) {
+          if (!obj.id) obj.id = generateObjectId();
         }
-
-        if (removedUser) {
-          console.log(
-            `Removing user ${removedUser.id} from session ${sessionId}`
-          );
-
-          // Remove user from active users by socket ID
-          const userSocketId = Array.from(users.entries()).find(
-            ([socketId, user]) => user.id === removedUser.id
-          )?.[0];
-
-          if (userSocketId) {
-            users.delete(userSocketId);
-          } else {
-            // Just try the current socket as fallback
-            users.delete(socket.id);
-          }
-
-          // Clean up user-session mapping
-          const userSessionKey = `${removedUser.id}:${sessionId}`;
-          activeUserSessions.delete(userSessionKey);
-
-          // Notify remaining users about user list change
-          const sessionUsers = Array.from(users.values());
-
-          console.log(
-            `Emitting updated users (${sessionUsers.length}) after user left`
-          );
-          io.to(sessionId).emit("users-update", sessionUsers);
-        }
+        upsertWhiteboardObjects(currentSessionId, enriched.objects);
       }
 
-      // If this was the current session for this socket, clear it
-      if (currentSessionId === sessionId) {
-        currentSessionId = null;
-      }
+      socket.to(currentSessionId).emit("whiteboard-draw", enriched);
     });
 
-    // Handle code changes and update line count metrics
-    socket.on("code-change", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
+    socket.on("whiteboard-update", (data = {}) => {
+      if (!requireSession()) return;
+      const enriched = { ...data, user: userTag() };
+
+      if (enriched.object) {
+        if (!enriched.object.id) enriched.object.id = generateObjectId();
+        upsertWhiteboardObjects(currentSessionId, [enriched.object]);
       }
 
-      // Track lines of code - count actual lines in the content
-      if (data.content) {
-        // Count the number of lines in the code
-        const lineCount = data.content.split("\n").length;
-
-        // Update the global stats with the total line count
-        if (!globalStats.lastLineCount) {
-          globalStats.lastLineCount = {};
-        }
-
-        // Get previous line count for this session (or 0 if first time)
-        const prevLineCount = globalStats.lastLineCount[currentSessionId] || 0;
-
-        // If new count is higher, update the total
-        if (lineCount > prevLineCount) {
-          const linesAdded = lineCount - prevLineCount;
-          globalStats.totalLinesOfCode += linesAdded;
-          globalStats.lastLineCount[currentSessionId] = lineCount;
-        }
-      }
-
-      // Add user information to the data
-      const enrichedData = {
-        ...data,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
-      };
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("code-update", enrichedData);
-
-      // Update code in the database (throttled to prevent excessive writes)
-      updateSessionCode(currentSessionId, data.code);
+      socket.to(currentSessionId).emit("whiteboard-update", enriched);
     });
 
-    // Handle whiteboard drawing
-    socket.on("whiteboard-draw", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      // Add user information to the data
-      const enrichedData = {
-        ...data,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
-      };
-
-      // Ensure each object has a unique ID for identification
-      if (enrichedData.objects && Array.isArray(enrichedData.objects)) {
-        enrichedData.objects.forEach((obj) => {
-          if (!obj.id) {
-            obj.id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-          }
-        });
-      }
-
-      // Store whiteboard objects for persistence
-      if (!whiteboardStates.has(currentSessionId)) {
-        whiteboardStates.set(currentSessionId, []);
-      }
-
-      const sessionWhiteboardState = whiteboardStates.get(currentSessionId);
-
-      // Add new objects to the stored state
-      if (enrichedData.objects && Array.isArray(enrichedData.objects)) {
-        enrichedData.objects.forEach((obj) => {
-          // Check if this object already exists in state (by ID)
-          const existingIndex = sessionWhiteboardState.findIndex(
-            (existingObj) => existingObj.id === obj.id
-          );
-
-          if (existingIndex >= 0) {
-            // Update existing object
-            sessionWhiteboardState[existingIndex] = obj;
-          } else {
-            // Add new object
-            sessionWhiteboardState.push(obj);
-          }
-        });
-      }
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("whiteboard-draw", enrichedData);
+    socket.on("whiteboard-clear", (data = {}) => {
+      if (!requireSession()) return;
+      whiteboardStates.set(currentSessionId, []);
+      socket
+        .to(currentSessionId)
+        .emit("whiteboard-clear", { ...data, user: userTag() });
     });
 
-    // Handle whiteboard clear
-    socket.on("whiteboard-clear", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
+    // A newcomer asks for the board: answer from memory if we have it,
+    // otherwise ask the other participants to send theirs.
+    socket.on("whiteboard-request-state", (data = {}) => {
+      if (!requireSession()) return;
+      if (data.sessionId !== currentSessionId) {
+        return fail("Session ID mismatch");
       }
 
-      // Add user information to the data
-      const enrichedData = {
-        ...data,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
-      };
-
-      // Clear stored whiteboard state
-      if (whiteboardStates.has(currentSessionId)) {
-        whiteboardStates.set(currentSessionId, []);
-      }
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("whiteboard-clear", enrichedData);
-    });
-
-    // Handle challenge selection
-    socket.on("challenge-selected", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      // Add user information to the data if not already present
-      const enrichedData = {
-        ...data,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
-      };
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("challenge-selected", enrichedData);
-    });
-
-    // Handle challenge closed
-    socket.on("challenge-closed", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("challenge-closed", data);
-    });
-
-    // Handle whiteboard updates
-    socket.on("whiteboard-update", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      // Add user information to the data
-      const enrichedData = {
-        ...data,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
-      };
-
-      // Ensure object has an ID for identification
-      if (enrichedData.object && !enrichedData.object.id) {
-        enrichedData.object.id = `${Date.now()}-${Math.random()
-          .toString(36)
-          .substr(2, 9)}`;
-      }
-
-      // Update in stored whiteboard state
-      if (whiteboardStates.has(currentSessionId) && enrichedData.object) {
-        const sessionWhiteboardState = whiteboardStates.get(currentSessionId);
-
-        // Find and update the object in the state
-        const existingIndex = sessionWhiteboardState.findIndex(
-          (obj) => obj.id === enrichedData.object.id
-        );
-
-        if (existingIndex >= 0) {
-          // Update existing object
-          sessionWhiteboardState[existingIndex] = enrichedData.object;
-        } else {
-          // Add as new object if not found
-          sessionWhiteboardState.push(enrichedData.object);
-        }
-      }
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(currentSessionId).emit("whiteboard-update", enrichedData);
-    });
-
-    // Handle whiteboard state requests
-    socket.on("whiteboard-request-state", async (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      const { sessionId } = data;
-
-      if (sessionId !== currentSessionId) {
-        socket.emit("error", { message: "Session ID mismatch" });
-        return;
-      }
-
-      console.log(
-        `User ${
-          currentUser?.uid || socket.id
-        } requested whiteboard state for session ${sessionId}`
-      );
-
-      // Check if we have stored state first
-      if (
-        whiteboardStates.has(sessionId) &&
-        whiteboardStates.get(sessionId).length > 0
-      ) {
-        // Send the stored state directly to the requesting client
-        const storedObjects = whiteboardStates.get(sessionId);
-
-        console.log(
-          `Sending stored whiteboard state with ${storedObjects.length} objects`
-        );
-
+      const stored = whiteboardStates.get(currentSessionId);
+      if (stored?.length) {
         socket.emit("whiteboard-state", {
-          sessionId,
-          objects: storedObjects,
+          sessionId: currentSessionId,
+          objects: stored,
           source: "server-stored",
         });
       } else {
-        // Fall back to requesting state from other clients
-        socket.to(sessionId).emit("whiteboard-state-request", {
-          sessionId,
-          requestingUserId: currentUser?.uid || socket.id,
+        socket.to(currentSessionId).emit("whiteboard-state-request", {
+          sessionId: currentSessionId,
+          requestingUserId: user().uid,
           socketId: socket.id,
         });
       }
     });
 
-    // Handle whiteboard state response
-    socket.on("whiteboard-state-response", (data) => {
-      if (!currentSessionId) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
+    socket.on("whiteboard-state-response", (data = {}) => {
+      if (!requireSession()) return;
+      const { objects, targetSocketId } = data;
+      if (!targetSocketId || !Array.isArray(objects)) {
+        return fail("Invalid state response data");
       }
+      // Only answer sockets that are in the same session.
+      if (!activeUsers.get(currentSessionId)?.has(targetSocketId)) return;
 
-      const { sessionId, objects, targetSocketId } = data;
+      if (objects.length > 0)
+        upsertWhiteboardObjects(currentSessionId, objects);
 
-      if (!targetSocketId || !sessionId || !objects) {
-        socket.emit("error", { message: "Invalid state response data" });
-        return;
-      }
-
-      console.log(
-        `User ${
-          currentUser?.uid || socket.id
-        } sending whiteboard state to ${targetSocketId}`
-      );
-
-      // Update the stored state with these objects
-      if (objects.length > 0) {
-        if (!whiteboardStates.has(sessionId)) {
-          whiteboardStates.set(sessionId, [...objects]);
-        } else {
-          const currentState = whiteboardStates.get(sessionId);
-
-          // Merge objects, updating existing ones and adding new ones
-          objects.forEach((newObj) => {
-            const existingIndex = currentState.findIndex(
-              (obj) => obj.id === newObj.id
-            );
-            if (existingIndex >= 0) {
-              currentState[existingIndex] = newObj;
-            } else {
-              currentState.push(newObj);
-            }
-          });
-        }
-      }
-
-      // Send the state directly to the requesting socket
       io.to(targetSocketId).emit("whiteboard-state", {
-        sessionId,
+        sessionId: currentSessionId,
         objects,
-        user: currentUser
-          ? {
-              id: currentUser.uid,
-              name: currentUser.displayName || currentUser.email,
-            }
-          : null,
+        user: userTag(),
       });
     });
 
-    // Handle chat messages
-    socket.on("chat-message", (data) => {
-      if (!currentSessionId || !currentUser) {
-        socket.emit("error", { message: "You must join a session first" });
-        return;
-      }
-
-      const messageData = {
-        text: data.text,
-        timestamp: new Date(),
-        user: {
-          id: currentUser.uid,
-          name: currentUser.displayName || currentUser.email,
-          avatar: currentUser.photoURL,
-        },
+    // --- Video chat signalling (PeerJS ids are exchanged over the socket) --
+    const relayPeerEvent =
+      (event) =>
+      (data = {}) => {
+        // peer-left is often sent while leaving; ignore it quietly then.
+        if (!currentSessionId) return;
+        socket.to(currentSessionId).emit(event, {
+          ...data,
+          sessionId: currentSessionId,
+          userId: user().uid,
+        });
       };
+    socket.on("peer-joined", relayPeerEvent("peer-joined"));
+    socket.on("peer-left", relayPeerEvent("peer-left"));
+    socket.on(
+      "request-peer-connections",
+      relayPeerEvent("request-peer-connections"),
+    );
 
-      // Broadcast to everyone in the session (including the sender)
-      io.to(currentSessionId).emit("chat-message", messageData);
-    });
+    socket.on("find-user-socket", (data = {}, callback) => {
+      if (typeof callback !== "function") return;
+      if (!data.userId) return callback({ error: "User ID is required" });
 
-    // Handle disconnection
-    socket.on("disconnect", () => {
-      // Clean up session data if the user was in a session
-      if (currentSessionId && activeUsers.has(currentSessionId)) {
-        const users = activeUsers.get(currentSessionId);
-        const user = Array.from(users.values()).find(
-          (u) => u.socketId === socket.id
-        );
-
-        // Only remove if we found the user
-        if (user) {
-          // Remove user from active users
-          users.delete(socket.id);
-
-          // Clean up user session tracking - but only if there are no other
-          // sockets for this user in this session
-          let otherSocketsForUser = false;
-          for (const userData of users.values()) {
-            if (userData.id === user.id) {
-              otherSocketsForUser = true;
-              break;
-            }
-          }
-
-          if (!otherSocketsForUser) {
-            const userSessionKey = `${user.id}:${currentSessionId}`;
-            activeUserSessions.delete(userSessionKey);
-          }
-
-          // If there are no more users in the session, clean up
-          if (users.size === 0) {
-            activeUsers.delete(currentSessionId);
-          } else {
-            // Notify remaining users
-            const sessionUsers = Array.from(users.values());
-            io.to(currentSessionId).emit("users-update", sessionUsers);
+      for (const users of activeUsers.values()) {
+        for (const [socketId, participant] of users) {
+          if (participant.id === data.userId) {
+            return callback({ socketId, success: true });
           }
         }
       }
-
-      // Clear current user and session
-      currentUser = null;
-      currentSessionId = null;
-    });
-
-    // Handle collaboration joined events (for metrics)
-    socket.on("collaboration-joined", async (data) => {
-      const { sessionId, ownerId, collaboratorId, collaboratorName } = data;
-      console.log(
-        `Collaboration event: ${
-          collaboratorName || collaboratorId
-        } joined ${ownerId}'s session ${sessionId}`
-      );
-
-      try {
-        // Get the socket ID for the session owner
-        const ownerSocketId = await getSocketIdForUser(ownerId);
-
-        if (ownerSocketId) {
-          // Forward the event to the session owner
-          io.to(ownerSocketId).emit("collaboration-joined", data);
-          console.log(
-            `Forwarded collaboration event to session owner ${ownerId}`
-          );
-        } else {
-          console.log(`Could not find socket for owner ${ownerId}`);
-        }
-      } catch (error) {
-        console.error("Error handling collaboration-joined event:", error);
-      }
-    });
-
-    // Find user socket helper for client
-    socket.on("find-user-socket", (data, callback) => {
-      const { userId } = data;
-
-      if (!userId) {
-        if (callback) callback({ error: "User ID is required" });
-        return;
-      }
-
-      try {
-        // Try to find a socket for this user in any session
-        let foundSocketId = null;
-
-        // Loop through all sessions to find the user
-        for (const [sessionId, users] of activeUsers.entries()) {
-          for (const [socketId, userData] of users.entries()) {
-            if (userData.id === userId) {
-              foundSocketId = socketId;
-              break;
-            }
-          }
-          if (foundSocketId) break;
-        }
-
-        if (callback) {
-          callback({
-            socketId: foundSocketId,
-            success: !!foundSocketId,
-          });
-        }
-      } catch (error) {
-        console.error("Error finding user socket:", error);
-        if (callback) callback({ error: "Failed to find user socket" });
-      }
-    });
-
-    // Helper function to get socket ID for a user
-    const getSocketIdForUser = async (userId) => {
-      // Quick search in current session first
-      if (currentSessionId && activeUsers.has(currentSessionId)) {
-        const users = activeUsers.get(currentSessionId);
-        for (const [socketId, userData] of users.entries()) {
-          if (userData.id === userId) {
-            return socketId;
-          }
-        }
-      }
-
-      // If not found, search all sessions
-      for (const [sessionId, users] of activeUsers.entries()) {
-        for (const [socketId, userData] of users.entries()) {
-          if (userData.id === userId) {
-            return socketId;
-          }
-        }
-      }
-
-      return null;
-    };
-
-    // Handle get-users request
-    socket.on("get-users", ({ sessionId }) => {
-      if (!sessionId) {
-        socket.emit("error", { message: "Session ID is required" });
-        return;
-      }
-
-      console.log(`${socket.id} requested users for session ${sessionId}`);
-
-      if (activeUsers.has(sessionId)) {
-        const users = activeUsers.get(sessionId);
-
-        // Convert to array for response
-        const usersList = Array.from(users.values());
-
-        console.log(
-          `Sending ${usersList.length} users for session ${sessionId}`
-        );
-
-        // Emit to the requesting socket
-        socket.emit("users-update", usersList);
-
-        // Also broadcast to all other users in the session to ensure everyone has current list
-        socket.to(sessionId).emit("users-update", usersList);
-      } else {
-        console.log(`No users found for session ${sessionId}`);
-        socket.emit("users-update", []);
-      }
-    });
-
-    // Handle peer connection requests
-    socket.on("request-peer-connections", (data) => {
-      if (!data.sessionId || !data.userId || !data.peerId) {
-        socket.emit("error", {
-          message: "Invalid peer connection request data",
-        });
-        return;
-      }
-
-      console.log(
-        `User ${data.userId} requesting peer connections in session ${data.sessionId}`
-      );
-
-      // Broadcast to everyone in the session except the sender
-      socket.to(data.sessionId).emit("request-peer-connections", data);
-    });
-
-    // Handle force-exit-session (direct notification from owner to participants)
-    socket.on("force-exit-session", (data) => {
-      try {
-        const { sessionId, message, endedBy } = data;
-
-        if (!sessionId) {
-          socket.emit("error", { message: "Session ID is required" });
-          return;
-        }
-
-        console.log(
-          `User ${endedBy} forcing participants to exit session ${sessionId}`
-        );
-
-        // Broadcast to all users in the session except the sender
-        socket.to(sessionId).emit("force-exit-session", {
-          sessionId,
-          message: message || "Session has been ended by the owner",
-          endedBy,
-        });
-
-        console.log(
-          `Force-exit-session event broadcast to session ${sessionId}`
-        );
-      } catch (error) {
-        console.error("Error broadcasting force-exit-session:", error);
-      }
+      callback({ socketId: null, success: false });
     });
   });
 
-  // Helper function to update session code in the database (with debounce)
-  const sessionUpdateTimers = {};
-  const updateSessionCode = (sessionId, code) => {
-    // Clear any existing timer for this session
-    if (sessionUpdateTimers[sessionId]) {
-      clearTimeout(sessionUpdateTimers[sessionId]);
+  // Shut down cleanly: stop timers, then save what is still only in memory
+  // (code waiting for its debounce, time spent so far, unsaved stats).
+  // Returns a promise that resolves once those writes have finished.
+  const stop = async () => {
+    clearInterval(statsInterval);
+
+    const codeWrites = [];
+    for (const [sessionId, { timer, code }] of pendingCodeSaves) {
+      clearTimeout(timer);
+      codeWrites.push(saveCodeNow(sessionId, code));
+    }
+    pendingCodeSaves.clear();
+
+    for (const key of [...presence.keys()]) {
+      const [sessionId, uid] = key.split("|");
+      endPresence(sessionId, uid);
     }
 
-    // Set a new timer to update after 2 seconds of inactivity
-    sessionUpdateTimers[sessionId] = setTimeout(async () => {
-      try {
-        await db.collection("sessions").doc(sessionId).update({
-          code,
-          updatedAt: new Date(),
-        });
-        console.log(`Session ${sessionId} code updated in database`);
-      } catch (error) {
-        console.error(`Failed to update session ${sessionId} code:`, error);
-      }
-    }, 2000);
+    await Promise.all([...codeWrites, flushStats()]);
   };
+
+  return { stop };
 };
 
 module.exports = { setupSocketHandlers };

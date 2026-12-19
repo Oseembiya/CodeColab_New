@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import Peer from "peerjs";
-import { useSocket } from "../contexts/SocketContext";
-import { useAuth } from "../contexts/AuthContext";
+import { useSocket } from "../contexts/Socket";
+import { VIDEO_CHAT_KEY } from "../utils/videoChatState";
+import { useAuth } from "../contexts/Auth";
 import {
   FaMicrophone,
   FaMicrophoneSlash,
@@ -17,14 +18,16 @@ import "../styles/components/VideoChat.css";
 let localPeerJSServerChecked = false;
 let localPeerJSServerAvailable = false;
 
-// Global key for localStorage
-const VIDEO_CHAT_KEY = "codecolab_video_chat_active";
-
 const VideoChat = ({ sessionId, participants, onClose }) => {
   const { socket, connected } = useSocket();
   const { currentUser } = useAuth();
   const [peers, setPeers] = useState({});
   const [streams, setStreams] = useState({});
+  // Latest peers for socket handlers, which are registered once per connection.
+  const peersRef = useRef(peers);
+  useEffect(() => {
+    peersRef.current = peers;
+  }, [peers]);
   const [isAudioEnabled, setIsAudioEnabled] = useState(true);
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -39,7 +42,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
   // Save video chat state to localStorage on mount
   useEffect(() => {
-    if (sessionId && sessionId !== "new") {
+    if (sessionId) {
       // Store active video chat session id in localStorage
       localStorage.setItem(VIDEO_CHAT_KEY, sessionId);
 
@@ -68,7 +71,16 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
   useEffect(() => {
     if (!sessionId || !currentUser || !socket || !connected) return;
 
+    // Copy the ref's value so the cleanup below clears this exact Set.
+    const connections = activeConnections.current;
     let reconnectTimer = null;
+    // Socket listeners added by initPeer, kept so the cleanup can remove
+    // exactly these (socket.off(event) alone would remove everyone's).
+    const socketHandlers = {};
+    const listen = (event, handler) => {
+      socketHandlers[event] = handler;
+      socket.on(event, handler);
+    };
 
     const initPeer = async () => {
       try {
@@ -94,19 +106,17 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
           },
         };
 
-        // Only check local server once during the session
-        if (!localPeerJSServerChecked) {
+        // Development only: use a local PeerJS server on :9000 if one is running.
+        // (In production the browser would block this http:// request anyway.)
+        if (import.meta.env.DEV && !localPeerJSServerChecked) {
           try {
-            const checkLocalPeerJS = await fetch("http://localhost:9000", {
+            await fetch("http://localhost:9000", {
               signal: AbortSignal.timeout(1000),
             });
             localPeerJSServerAvailable = true;
-            console.log("Local PeerJS server available");
-          } catch (e) {
+          } catch {
+            // Not running: use the PeerJS cloud server instead
             localPeerJSServerAvailable = false;
-            console.log(
-              "Local PeerJS server not available, using cloud server"
-            );
           } finally {
             localPeerJSServerChecked = true;
           }
@@ -124,13 +134,12 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
         const randomId = Math.random().toString(36).substring(2, 8);
         const peer = new Peer(
           `${currentUser.uid}-${sessionId}-${randomId}`,
-          peerOptions
+          peerOptions,
         );
         myPeer.current = peer;
 
         // Handle peer open event (successfully connected to signaling server)
         peer.on("open", (id) => {
-          console.log("My peer ID is:", id);
           myPeerId.current = id;
           setConnecting(false);
           setError(null);
@@ -163,7 +172,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
             err.type === "server-error"
           ) {
             setError(
-              `Connection error: ${err.type}. Attempting to reconnect...`
+              `Connection error: ${err.type}. Attempting to reconnect...`,
             );
 
             // Clear any existing reconnect timers
@@ -172,7 +181,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
             // Set a reconnect timer with exponential backoff
             const backoffTime = Math.min(
               1000 * Math.pow(2, reconnectAttempt),
-              30000
+              30000,
             );
             reconnectTimer = setTimeout(() => {
               setReconnectAttempt((prev) => prev + 1);
@@ -217,10 +226,11 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
           // Handle incoming stream
           call.on("stream", (remoteStream) => {
-            // Only add stream if we don't already have it
-            if (!streams[callerId]) {
-              setStreams((prev) => ({ ...prev, [callerId]: remoteStream }));
-            }
+            // Only add the stream if we don't already have one for this user.
+            // Checking inside the updater always sees the latest state.
+            setStreams((prev) =>
+              prev[callerId] ? prev : { ...prev, [callerId]: remoteStream },
+            );
           });
 
           // Handle call close
@@ -240,13 +250,13 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
         });
 
         // Listen for peer events from socket
-        socket.on("peer-joined", (data) => {
+        listen("peer-joined", (data) => {
           if (data.userId !== currentUser.uid && data.sessionId === sessionId) {
             connectToPeer(data.peerId, data.userId);
           }
         });
 
-        socket.on("request-peer-connections", (data) => {
+        listen("request-peer-connections", (data) => {
           if (
             data.userId !== currentUser.uid &&
             data.sessionId === sessionId &&
@@ -257,13 +267,13 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
         });
 
         // Clean up peers when users leave
-        socket.on("peer-left", (data) => {
+        listen("peer-left", (data) => {
           if (data.sessionId === sessionId) {
             // Remove from active connections
             activeConnections.current.delete(data.userId);
 
             // Close any active peer connections to this user
-            for (const [peerKey, call] of Object.entries(peers)) {
+            for (const [peerKey, call] of Object.entries(peersRef.current)) {
               if (peerKey.startsWith(data.userId + "-")) {
                 call.close();
                 setPeers((prev) => {
@@ -330,7 +340,6 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
     // Reinitialize peer when reconnect attempt changes
     if (reconnectAttempt > 0) {
-      console.log(`Reconnection attempt #${reconnectAttempt}`);
       initPeer();
     }
 
@@ -349,9 +358,9 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
       }
 
       if (socket) {
-        socket.off("peer-joined");
-        socket.off("peer-left");
-        socket.off("request-peer-connections");
+        for (const [event, handler] of Object.entries(socketHandlers)) {
+          socket.off(event, handler);
+        }
 
         // Notify others that I'm leaving
         if (myPeerId.current) {
@@ -364,7 +373,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
       }
 
       // Clear connection tracking
-      activeConnections.current.clear();
+      connections.clear();
     };
   }, [sessionId, currentUser, socket, connected, reconnectAttempt]);
 
@@ -386,10 +395,10 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
       const call = myPeer.current.call(peerId, myStream.current);
 
       call.on("stream", (remoteStream) => {
-        // Only add stream if we don't already have it
-        if (!streams[userId]) {
-          setStreams((prev) => ({ ...prev, [userId]: remoteStream }));
-        }
+        // Only add the stream if we don't already have one for this user.
+        setStreams((prev) =>
+          prev[userId] ? prev : { ...prev, [userId]: remoteStream },
+        );
       });
 
       call.on("error", (err) => {
@@ -514,7 +523,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 
       <div className="videos-grid">
         {Object.entries(streams).length > 0 ? (
-          Object.entries(streams).map(([userId, stream]) => (
+          Object.keys(streams).map((userId) => (
             <div
               key={userId}
               className={`video-item ${
@@ -550,7 +559,7 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
           <div className="no-streams">
             <p>No video streams available</p>
             <p className="subtext">
-              You'll see participants here when they join
+              You&apos;ll see participants here when they join
             </p>
             {reconnectAttempt > 0 && (
               <button
@@ -585,17 +594,3 @@ const VideoChat = ({ sessionId, participants, onClose }) => {
 };
 
 export default VideoChat;
-
-// Export a helper function to check if video chat is active for a sessionId
-export const isVideoChatActive = (sessionId) => {
-  return localStorage.getItem(VIDEO_CHAT_KEY) === sessionId;
-};
-
-// Export a helper to set video chat as active
-export const setVideoChatActive = (sessionId) => {
-  if (sessionId && sessionId !== "new") {
-    localStorage.setItem(VIDEO_CHAT_KEY, sessionId);
-    return true;
-  }
-  return false;
-};

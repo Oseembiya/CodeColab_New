@@ -1,553 +1,242 @@
+// Collaborative session endpoints: /api/sessions
+//
+// This file decides WHO may do WHAT and what the API returns. How sessions
+// are stored is the model's job (models/sessions.js).
 const express = require("express");
-const router = express.Router();
-const { db } = require("../config/firebase");
+const { sessions, userStats } = require("../models");
+const {
+  STATUS,
+  validateNewSession,
+  CODE_LENGTH,
+} = require("../models/sessions");
 const { authenticateUser } = require("../middleware/auth");
+const { notifySessionEnded } = require("../socket/notify");
 
-const crypto = require("crypto");
+const router = express.Router();
 
-// Collection reference
-const sessionsCollection = db.collection("sessions");
+const PUBLIC_LIST_LIMIT = 100;
+
+// --- API views ------------------------------------------------------------
+
+// For lists: no code, no join code, no participant ids. `createdBy` lets the
+// client tell which sessions it owns.
+const toSummary = (session) => ({
+  id: session.id,
+  name: session.title,
+  createdBy: session.createdBy,
+  description: session.description,
+  language: session.language,
+  createdAt: session.createdAt,
+  participants: session.participants.length,
+  isPublic: session.isPublic,
+  status: session.status,
+});
+
+// For participants only: everything, including the code and the join code.
+const toDetails = (session, code) => ({
+  id: session.id,
+  title: session.title,
+  name: session.title,
+  description: session.description,
+  language: session.language,
+  code,
+  createdBy: session.createdBy,
+  participants: session.participants,
+  isPublic: session.isPublic,
+  sessionCode: session.sessionCode,
+  status: session.status,
+  createdAt: session.createdAt,
+  updatedAt: session.updatedAt,
+  endedAt: session.endedAt,
+});
+
+const sendError = (res, status, message) =>
+  res.status(status).json({ status: "error", message });
+
+// Stats are nice to have: a failure must never break the request itself.
+const countStats = (uid, deltas) =>
+  userStats
+    .increment(uid, deltas)
+    .catch((error) =>
+      console.error(`Failed to update stats for ${uid}:`, error),
+    );
+
+// --- Routes ---------------------------------------------------------------
 
 // Create a new session
 router.post("/", authenticateUser, async (req, res) => {
+  const { value, error } = validateNewSession(req.body);
+  if (error) return sendError(res, 400, error);
+
   try {
-    const { title, language, description, isPublic } = req.body;
+    const session = await sessions.create(req.user.uid, value);
+    await countStats(req.user.uid, { totalSessions: 1 });
+    res.status(201).json({ status: "success", data: toDetails(session, "") });
+  } catch (err) {
+    console.error("Error creating session:", err);
+    sendError(res, 500, "Failed to create session");
+  }
+});
 
-    if (!title) {
-      return res.status(400).json({
-        status: "error",
-        message: "Session title is required",
-      });
+// Public sessions, active AND ended, for the Live Sessions page (ended ones
+// show as "Completed"). No login required. Private sessions are never listed
+// here: only their participants see them (GET /), and joining needs the code.
+router.get("/public", async (req, res) => {
+  try {
+    const list = await sessions.listPublic(PUBLIC_LIST_LIMIT);
+    res.status(200).json({ status: "success", data: list.map(toSummary) });
+  } catch (error) {
+    console.error("Error fetching public sessions:", error);
+    sendError(res, 500, "Failed to fetch public sessions");
+  }
+});
+
+// Sessions the signed-in user takes part in
+router.get("/", authenticateUser, async (req, res) => {
+  try {
+    const list = await sessions.listForUser(req.user.uid);
+    res.status(200).json({ status: "success", data: list.map(toSummary) });
+  } catch (error) {
+    console.error("Error fetching sessions:", error);
+    sendError(res, 500, "Failed to fetch sessions");
+  }
+});
+
+// Resolve a 6-character join code to a session id. No login required; the
+// code is the secret that grants access to a private session.
+router.get("/code/:code", async (req, res) => {
+  if (req.params.code.trim().length !== CODE_LENGTH) {
+    return sendError(res, 400, "Invalid session code format");
+  }
+
+  try {
+    const session = await sessions.findByCode(req.params.code);
+    if (!session || session.status !== STATUS.ACTIVE) {
+      return sendError(res, 404, "No active session found with this code");
     }
+    res
+      .status(200)
+      .json({ status: "success", data: { sessionId: session.id } });
+  } catch (error) {
+    console.error("Error resolving session code:", error);
+    sendError(res, 500, "Failed to resolve session code");
+  }
+});
 
-    // Generate a unique 6-character session code
-    function generateSessionCode() {
-      const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-      const code = crypto.randomBytes(6); // 6 random code
-      return Array.from(code, (b) => characters[b % characters.length]).join(
-        ""
+// Full details of one session, for its participants only
+router.get("/:id", authenticateUser, async (req, res) => {
+  try {
+    const session = await sessions.findById(req.params.id);
+    if (!session) return sendError(res, 404, "Session not found");
+
+    if (!session.participants.includes(req.user.uid)) {
+      return sendError(
+        res,
+        403,
+        "Access denied: You are not a participant in this session",
       );
     }
 
-    // Make sure the code is unique
-    let sessionCode = generateSessionCode();
-    let codeExists = true;
-    while (codeExists) {
-      const existingSession = await sessionsCollection
-        .where("sessionCode", "==", sessionCode)
-        .limit(1)
-        .get();
-      if (existingSession.empty) {
-        codeExists = false;
-      } else {
-        sessionCode = generateSessionCode();
-      }
-    }
-    const session = {
-      title,
-      language: language || "",
-      description: description || "",
-      code: "",
-      createdBy: req.user.uid,
-      createdAt: new Date(),
-      participants: [req.user.uid],
-      isActive: true,
-      isPublic: isPublic === undefined ? false : isPublic,
-      sessionCode: sessionCode, // Add the session code
-    };
-
-    const docRef = await sessionsCollection.add(session);
-
-    res.status(201).json({
-      status: "success",
-      data: {
-        id: docRef.id,
-        ...session,
-      },
-    });
-  } catch (error) {
-    console.error("Error creating session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to create session",
-    });
-  }
-});
-
-// Get public sessions
-router.get("/public", async (req, res) => {
-  try {
-    const sessionsSnapshot = await sessionsCollection
-      .where("isPublic", "==", true)
-      .where("isActive", "==", true)
-      .orderBy("createdAt", "desc")
-      .limit(50)
-      .get();
-
-    const sessions = [];
-    sessionsSnapshot.forEach((doc) => {
-      const data = doc.data();
-      sessions.push({
-        id: doc.id,
-        name: data.title,
-        description: data.description,
-        language: data.language,
-        createdAt: data.createdAt.toDate(),
-
-        participants: data.participants.length,
-        isPublic: data.isPublic,
-        status: data.isActive ? "active" : "ended",
-      });
-    });
-
-    res.status(200).json({
-      status: "success",
-      data: sessions,
-    });
-  } catch (error) {
-    console.error("Error fetching public sessions:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to fetch public sessions",
-    });
-  }
-});
-
-// Get all sessions (both public and private)
-router.get("/all", async (req, res) => {
-  try {
-    const sessionsSnapshot = await sessionsCollection
-      .where("isActive", "==", true)
-      .orderBy("createdAt", "desc")
-      .limit(100)
-      .get();
-
-    const sessions = [];
-    sessionsSnapshot.forEach((doc) => {
-      const data = doc.data();
-      sessions.push({
-        id: doc.id,
-        name: data.title,
-        description: data.description,
-        language: data.language,
-        createdAt: data.createdAt.toDate(),
-        participants: data.participants.length,
-        isPublic: data.isPublic,
-        status: data.isActive ? "active" : "ended",
-      });
-    });
-
-    res.status(200).json({
-      status: "success",
-      data: sessions,
-    });
-  } catch (error) {
-    console.error("Error fetching all sessions:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to fetch all sessions",
-    });
-  }
-});
-
-// Get all sessions for a user
-router.get("/", authenticateUser, async (req, res) => {
-  try {
-    const sessionsSnapshot = await sessionsCollection
-      .where("participants", "array-contains", req.user.uid)
-      .get();
-
-    const sessions = [];
-    sessionsSnapshot.forEach((doc) => {
-      const data = doc.data();
-      sessions.push({
-        id: doc.id,
-        name: data.title,
-        description: data.description,
-        language: data.language,
-        createdAt: data.createdAt.toDate(),
-        participants: data.participants.length,
-        isPublic: data.isPublic,
-        status: data.isActive ? "active" : "ended",
-      });
-    });
-
-    res.status(200).json({
-      status: "success",
-      data: sessions,
-    });
-  } catch (error) {
-    console.error("Error fetching sessions:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to fetch sessions",
-    });
-  }
-});
-
-// Get a specific session
-router.get("/:id", authenticateUser, async (req, res) => {
-  try {
-    const sessionDoc = await sessionsCollection.doc(req.params.id).get();
-
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
-    }
-
-    const sessionData = sessionDoc.data();
-
-    // Check if user is a participant
-    if (!sessionData.participants.includes(req.user.uid)) {
-      return res.status(403).json({
-        status: "error",
-        message: "Access denied: You are not a participant in this session",
-      });
-    }
-
-    res.status(200).json({
-      status: "success",
-      data: {
-        id: sessionDoc.id,
-        ...sessionData,
-      },
-    });
+    const code = await sessions.getCode(session);
+    res.status(200).json({ status: "success", data: toDetails(session, code) });
   } catch (error) {
     console.error("Error fetching session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to fetch session",
-    });
+    sendError(res, 500, "Failed to fetch session");
   }
 });
 
-// Update a session
-router.put("/:id", authenticateUser, async (req, res) => {
-  try {
-    const sessionRef = sessionsCollection.doc(req.params.id);
-    const sessionDoc = await sessionRef.get();
-
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
-    }
-
-    const sessionData = sessionDoc.data();
-
-    // Check if user is a participant
-    if (!sessionData.participants.includes(req.user.uid)) {
-      return res.status(403).json({
-        status: "error",
-        message: "Access denied: You are not a participant in this session",
-      });
-    }
-
-    const { title, language, description, code } = req.body;
-    const updateData = {};
-
-    if (title) updateData.title = title;
-    if (language) updateData.language = language;
-    if (description !== undefined) updateData.description = description;
-    if (code !== undefined) updateData.code = code;
-
-    await sessionRef.update({
-      ...updateData,
-      updatedAt: new Date(),
-    });
-
-    res.status(200).json({
-      status: "success",
-      message: "Session updated successfully",
-    });
-  } catch (error) {
-    console.error("Error updating session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update session",
-    });
-  }
-});
-
-// Add a participant to a session
-router.post("/:id/participants", authenticateUser, async (req, res) => {
-  try {
-    const { email } = req.body;
-
-    if (!email) {
-      return res.status(400).json({
-        status: "error",
-        message: "Participant email is required",
-      });
-    }
-
-    // Get user by email
-    const userRecord = await db
-      .collection("users")
-      .where("email", "==", email)
-      .limit(1)
-      .get();
-
-    if (userRecord.empty) {
-      return res.status(404).json({
-        status: "error",
-        message: "User not found with the provided email",
-      });
-    }
-
-    const userId = userRecord.docs[0].id;
-
-    // Get session
-    const sessionRef = sessionsCollection.doc(req.params.id);
-    const sessionDoc = await sessionRef.get();
-
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
-    }
-
-    const sessionData = sessionDoc.data();
-
-    // Check if user is already a participant
-    if (sessionData.participants.includes(userId)) {
-      return res.status(400).json({
-        status: "error",
-        message: "User is already a participant in this session",
-      });
-    }
-
-    // Add user to participants
-    await sessionRef.update({
-      participants: [...sessionData.participants, userId],
-      updatedAt: new Date(),
-    });
-
-    res.status(200).json({
-      status: "success",
-      message: "Participant added successfully",
-    });
-  } catch (error) {
-    console.error("Error adding participant:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to add participant",
-    });
-  }
-});
-
-// Delete a session
-router.delete("/:id", authenticateUser, async (req, res) => {
-  try {
-    const sessionRef = sessionsCollection.doc(req.params.id);
-    const sessionDoc = await sessionRef.get();
-
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
-    }
-
-    const sessionData = sessionDoc.data();
-
-    // Check if user is the creator
-    if (sessionData.createdBy !== req.user.uid) {
-      return res.status(403).json({
-        status: "error",
-        message: "Access denied: Only the session creator can delete it",
-      });
-    }
-
-    await sessionRef.delete();
-
-    res.status(200).json({
-      status: "success",
-      message: "Session deleted successfully",
-    });
-  } catch (error) {
-    console.error("Error deleting session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to delete session",
-    });
-  }
-});
-
-// Join a session
+// Join a session (become a participant).
+//   Public session:  any signed-in user may join while it is active.
+//   Private session: a newcomer must send the join code: body { code }.
+//   Existing participants can always re-open it (e.g. after a refresh).
 router.post("/:id/join", authenticateUser, async (req, res) => {
+  const uid = req.user.uid;
+
   try {
-    const sessionRef = sessionsCollection.doc(req.params.id);
-    const sessionDoc = await sessionRef.get();
+    const session = await sessions.findById(req.params.id);
+    if (!session) return sendError(res, 404, "Session not found");
 
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
-    }
-
-    const sessionData = sessionDoc.data();
-
-    // Check if user is already a participant
-    if (sessionData.participants.includes(req.user.uid)) {
+    if (session.participants.includes(uid)) {
+      const code = await sessions.getCode(session);
       return res.status(200).json({
         status: "success",
         message: "User is already a participant",
-        data: {
-          id: sessionDoc.id,
-          name: sessionData.title,
-          description: sessionData.description,
-          language: sessionData.language,
-          createdAt: sessionData.createdAt.toDate(),
-          participants: sessionData.participants.length,
-          isPublic: sessionData.isPublic,
-          status: sessionData.isActive ? "active" : "ended",
-        },
+        data: toDetails(session, code),
       });
     }
 
-    // Check if session is public or user has access
-    if (!sessionData.isPublic) {
-      // Here you could implement additional access checks
-      // For example, check if user was invited
-      // For now, we'll allow access if they know the ID
+    // Checked before "ended", so a stranger with only the id learns nothing
+    // about a private session, not even whether it has ended.
+    if (!session.isPublic) {
+      const code =
+        typeof req.body?.code === "string"
+          ? req.body.code.trim().toUpperCase()
+          : "";
+      if (!code || code !== session.sessionCode) {
+        return sendError(
+          res,
+          403,
+          "This session is private: join it with its session code",
+        );
+      }
     }
 
-    // Add user to participants
-    await sessionRef.update({
-      participants: [...sessionData.participants, req.user.uid],
-      updatedAt: new Date(),
-    });
+    if (session.status !== STATUS.ACTIVE) {
+      return sendError(res, 410, "This session has ended");
+    }
 
-    sessionData.participants.push(req.user.uid);
+    await sessions.addParticipant(session.id, uid);
 
+    // A new collaborator: it counts for both the newcomer and the owner.
+    if (session.createdBy && session.createdBy !== uid) {
+      await Promise.all([
+        countStats(uid, { collaborations: 1 }),
+        countStats(session.createdBy, { collaborations: 1 }),
+      ]);
+    }
+
+    const code = await sessions.getCode(session);
     res.status(200).json({
       status: "success",
       message: "Successfully joined session",
-      data: {
-        id: sessionDoc.id,
-        name: sessionData.title,
-        description: sessionData.description,
-        language: sessionData.language,
-        createdAt: sessionData.createdAt.toDate(),
-        participants: sessionData.participants.length,
-        isPublic: sessionData.isPublic,
-        status: sessionData.isActive ? "active" : "ended",
-      },
+      // The caller is a participant now, so they get the full session.
+      data: toDetails(
+        { ...session, participants: [...session.participants, uid] },
+        code,
+      ),
     });
   } catch (error) {
     console.error("Error joining session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to join session",
-    });
+    sendError(res, 500, "Failed to join session");
   }
 });
 
-// Check if a session exists (no auth required)
-router.get("/:id/exists", async (req, res) => {
-  try {
-    const sessionDoc = await sessionsCollection.doc(req.params.id).get();
-
-    res.status(200).json({
-      exists: sessionDoc.exists,
-    });
-  } catch (error) {
-    console.error("Error checking session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to check session",
-    });
-  }
-});
-
-// Resolve a session code to a session ID
-router.get("/code/:code", async (req, res) => {
-  try {
-    const sessionCode = req.params.code.toUpperCase(); // Normalize to uppercase
-
-    if (!sessionCode || sessionCode.length !== 6) {
-      return res.status(400).json({
-        status: "error",
-        message: "Invalid session code format",
-      });
-    }
-
-    const sessionsSnapshot = await sessionsCollection
-      .where("sessionCode", "==", sessionCode)
-      .where("isActive", "==", true)
-      .limit(1)
-      .get();
-
-    if (sessionsSnapshot.empty) {
-      return res.status(404).json({
-        status: "error",
-        message: "No active session found with this code",
-      });
-    }
-
-    // Return just the session ID
-    const sessionDoc = sessionsSnapshot.docs[0];
-    res.status(200).json({
-      status: "success",
-      data: {
-        sessionId: sessionDoc.id,
-      },
-    });
-  } catch (error) {
-    console.error("Error resolving session code:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to resolve session code",
-    });
-  }
-});
-
-// End a session (mark as inactive)
+// End a session (owner only). The only way to end one.
 router.post("/:id/end", authenticateUser, async (req, res) => {
   try {
-    const sessionRef = sessionsCollection.doc(req.params.id);
-    const sessionDoc = await sessionRef.get();
+    const session = await sessions.findById(req.params.id);
+    if (!session) return sendError(res, 404, "Session not found");
 
-    if (!sessionDoc.exists) {
-      return res.status(404).json({
-        status: "error",
-        message: "Session not found",
-      });
+    if (session.createdBy !== req.user.uid) {
+      return sendError(
+        res,
+        403,
+        "Access denied: Only the session creator can end it",
+      );
     }
 
-    const sessionData = sessionDoc.data();
+    await sessions.end(session.id);
 
-    // Check if user is the creator
-    if (sessionData.createdBy !== req.user.uid) {
-      return res.status(403).json({
-        status: "error",
-        message: "Access denied: Only the session creator can end it",
-      });
-    }
+    // Send everyone inside away and update Live Sessions cards (see notify.js).
+    // server.js stores the Socket.IO server on the app as "io".
+    notifySessionEnded(req.app.get("io"), session.id, session, req.user.uid);
 
-    // Update session status
-    await sessionRef.update({
-      isActive: false,
-      status: "ended",
-      updatedAt: new Date(),
-    });
-
-    res.status(200).json({
-      status: "success",
-      message: "Session ended successfully",
-    });
+    res
+      .status(200)
+      .json({ status: "success", message: "Session ended successfully" });
   } catch (error) {
     console.error("Error ending session:", error);
-    res.status(500).json({
-      status: "error",
-      message: "Failed to end session",
-    });
+    sendError(res, 500, "Failed to end session");
   }
 });
 

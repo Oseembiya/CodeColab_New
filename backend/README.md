@@ -1,82 +1,50 @@
-# CodeColab Backend
+# CodeColab backend
 
-This is the backend server for CodeColab, a real-time collaborative coding platform.
+Express REST API and Socket.IO server for CodeColab. It verifies Firebase ID
+tokens, stores data in Firestore, and runs code through Judge0.
 
-## Environment Setup
+## Run it
 
-CodeColab backend uses environment variables for configuration. We provide configuration files for both development and production environments.
+```bash
+npm install
+cp .env.example .env.development   # fill in Firebase Admin credentials (see comments)
+npm run dev                        # http://localhost:3001, restarts on file changes
+```
 
-### Development Environment
+Check that it is up: <http://localhost:3001/health>.
 
-1. Copy the environment template for development:
+## Scripts
 
-   ```bash
-   cp .env.development .env
-   ```
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with nodemon (reads `.env.development`) |
+| `npm start` | Production start: `node src/server.js`, no env file (Render sets the variables) |
+| `npm run start:dev` / `npm run start:prod` | Start once with `.env.development` / `.env.production` |
+| `npm run lint` | ESLint over `src/`, `scripts/` and `tests/` |
+| `npm test` | All unit and integration tests (Jest) |
+| `npm run test:unit` / `test:integration` | One level only |
+| `npm run test:coverage` | Tests with a coverage report in `coverage/` |
+| `npm run migrate` | Convert old Firestore documents to the current model: dry run by default, `-- --apply` to write, `-- --apply --cleanup` to delete old fields. See [../docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#7-database-migration-and-security-rules). |
 
-2. Modify any values in `.env` as needed for your local development.
+## Layout
 
-3. Start the development server:
-   ```bash
-   npm run dev
-   ```
+| Path | Purpose |
+| --- | --- |
+| `src/server.js` | Entry point: HTTP server, Socket.IO, graceful shutdown |
+| `src/app.js` | Express app: CORS, JSON, routes, 404 and error handlers (no `listen`, so tests can import it) |
+| `src/config/firebase.js` | Firebase Admin SDK; exits early with a clear message if credentials are missing |
+| `src/config/languages.js` | Supported languages and their Judge0 ids; `normalizeLanguage()` |
+| `src/models/` | The only code that reads or writes Firestore: `sessions`, `userStats`, `platformMetrics`. `createModels({ db, FieldValue })` builds them (tests can pass a fake database). |
+| `src/middleware/auth.js` | `authenticateUser`: verifies `Authorization: Bearer <ID token>` and sets `req.user` |
+| `src/routes/sessions.js` | `/api/sessions`: create, list, join, end, resolve join codes |
+| `src/routes/metrics.js` | `/api/metrics`: the caller's stats (read-only) |
+| `src/routes/codeExecution.js` | `/api/code/execute`: Judge0 proxy (rate limited) |
+| `src/socket/handlers.js` | All real-time events, and the server-side stats counting; `setupSocketHandlers(io, { models, auth })` |
+| `src/socket/notify.js` | Tells clients that a session ended (used by the REST route) |
+| `scripts/migrate-data.js` | One-off data migration (see `npm run migrate`) |
+| `tests/unit/` | Models, validation, languages, auth middleware, notifications, migration |
+| `tests/integration/` | The REST API through Express (supertest) and real Socket.IO connections |
+| `tests/helpers/` | In-memory Firestore fake and the `config/firebase` mock |
 
-### Production Environment
-
-1. Copy the environment template for production:
-
-   ```bash
-   cp .env.production .env
-   ```
-
-2. Update the following critical settings in your `.env` file:
-
-   - `FRONTEND_URL` - Set to your production frontend domain
-   - `CORS_ORIGIN` - Set to your production frontend domain
-   - `SOCKET_CORS_ORIGIN` - Set to your production frontend domain
-   - `SESSION_SECRET` - Change to a secure random string
-   - Firebase credentials (if using different Firebase project)
-
-3. Start the production server:
-   ```bash
-   npm run start
-   ```
-
-## Environment Variables Reference
-
-### Firebase Configuration
-
-- `FIREBASE_API_KEY` - Firebase API key
-- `FIREBASE_AUTH_DOMAIN` - Firebase Auth domain
-- `FIREBASE_PROJECT_ID` - Firebase project ID
-- `FIREBASE_STORAGE_BUCKET` - Firebase storage bucket
-- `FIREBASE_MESSAGING_SENDER_ID` - Firebase messaging sender ID
-- `FIREBASE_APP_ID` - Firebase app ID
-- `FIREBASE_MEASUREMENT_ID` - Firebase measurement ID
-- `FIREBASE_CLIENT_EMAIL` - Firebase Admin SDK client email
-- `FIREBASE_PRIVATE_KEY` - Firebase Admin SDK private key
-- `FIREBASE_DATABASE_URL` - Firebase database URL
-
-### Server Configuration
-
-- `PORT` - Server port (default: 3001 for dev, 3000 for prod)
-- `NODE_ENV` - Environment ('development' or 'production')
-- `DEBUG` - Debug output configuration
-
-### CORS and Security
-
-- `FRONTEND_URL` - URL of the frontend application
-- `CORS_ORIGIN` - Origin for CORS
-- `SESSION_SECRET` - Secret for session
-- `SOCKET_CORS_ORIGIN` - Origin for Socket.IO CORS
-
-### External APIs
-
-- `RAPIDAPI_KEY` - API key for RapidAPI (for code execution)
-
-### Production-specific
-
-- `SOCKET_MAX_CONNECTIONS` - Maximum number of socket connections
-- `DB_CONNECTION_POOL_SIZE` - Database connection pool size
-- `RATE_LIMIT_WINDOW_MS` - Rate limiting window in milliseconds
-- `RATE_LIMIT_MAX` - Maximum requests within rate limiting window
+Environment variables are documented in [.env.example](.env.example). The API
+and socket event reference is in [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).

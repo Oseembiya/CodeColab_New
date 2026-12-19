@@ -14,7 +14,9 @@
   /* On mobile, initial state is transformed out of view */
   transform: translateX(-100%);
   /* Only transition width, opacity and specific properties, not all */
-  transition: width 0.3s ease-in-out, transform 0.3s ease-in-out,
+  transition:
+    width 0.3s ease-in-out,
+    transform 0.3s ease-in-out,
     opacity 0.3s ease-in-out;
   z-index: var(--z-sidebar);
   display: flex;

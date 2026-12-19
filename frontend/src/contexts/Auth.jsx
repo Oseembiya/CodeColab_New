@@ -1,4 +1,10 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+} from "react";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -20,6 +26,25 @@ import {
 } from "../services/firebase";
 
 const AuthContext = createContext();
+
+// Create the Firestore profile document the first time a user
+// signs in with a social provider (Google, GitHub). Does nothing if the
+// profile already exists, so it is safe to call on every login.
+const ensureUserProfile = async (user) => {
+  const userRef = doc(db, "users", user.uid);
+  const userDoc = await getDoc(userRef);
+  if (userDoc.exists()) return;
+
+  await setDoc(userRef, {
+    // GitHub users with a private email have user.email === null.
+    displayName: user.displayName || user.email?.split("@")[0] || "User",
+    email: user.email,
+    photoURL: user.photoURL,
+    bio: "",
+    joinDate: serverTimestamp(),
+    settings: { theme: "dark" },
+  });
+};
 
 export const useAuth = () => useContext(AuthContext);
 
@@ -62,17 +87,18 @@ export const AuthProvider = ({ children }) => {
         const storageRef = ref(storage, `profile_images/${user.uid}`);
 
         // Upload file
-        const uploadTask = await uploadBytesResumable(storageRef, photoFile);
+        await uploadBytesResumable(storageRef, photoFile);
 
         // Get download URL
         photoURL = await getDownloadURL(storageRef);
       }
 
-      // Update user profile in Auth
-      await updateProfile(user, {
-        displayName,
-        photoURL,
-      });
+      // Update user profile in Auth. photoURL only when there is one: Firebase
+      // expects a string, and the Auth emulator rejects null outright.
+      await updateProfile(
+        user,
+        photoURL ? { displayName, photoURL } : { displayName },
+      );
 
       // Create user document in Firestore
       await setDoc(doc(db, "users", user.uid), {
@@ -86,14 +112,6 @@ export const AuthProvider = ({ children }) => {
         },
       });
 
-      // Create initial user metrics document
-      await setDoc(doc(db, "User-Metrics-Activity", user.uid), {
-        totalSessions: 0,
-        linesOfCode: 0,
-        hoursSpent: 0,
-        sessionHistory: [],
-      });
-
       setSuccess("Account created successfully! logging you in.");
       setIsLoading(false);
       return user;
@@ -103,7 +121,7 @@ export const AuthProvider = ({ children }) => {
       // Handle specific signup errors
       if (err.code === "auth/email-already-in-use") {
         setError(
-          "This email is already linked to Google. Please sign in with Google.",
+          "An account with this email already exists. Please sign in instead.",
         );
       } else if (err.code === "auth/invalid-email") {
         setError("Please enter a valid email address.");
@@ -133,7 +151,7 @@ export const AuthProvider = ({ children }) => {
       try {
         const methods = await fetchSignInMethodsForEmail(auth, email).catch(
           (e) => {
-            console.log("Error fetching sign-in methods:", e);
+            console.error("Error fetching sign-in methods:", e);
             return [];
           },
         );
@@ -154,9 +172,8 @@ export const AuthProvider = ({ children }) => {
           setIsLoading(false);
           return null;
         }
-      } catch (methodErr) {
-        setError("Failed to login again", methodErr);
-        // Continue with normal login attempt
+      } catch {
+        // The provider check is only a hint; continue with the normal login.
       }
 
       // Proceed with regular login
@@ -195,54 +212,26 @@ export const AuthProvider = ({ children }) => {
       setSuccess("");
       setIsLoading(true);
 
-      // Start Google login via redirect
-      await signInWithRedirect(auth, googleProvider);
+      // A popup returns the signed-in user directly (a redirect would
+      // navigate away from the app before the next line could run).
+      const result = await signInWithPopup(auth, googleProvider);
+      await ensureUserProfile(result.user);
 
-      // After redirect back to the app, get the login result
-      const result = await getRedirectResult(auth);
-
-      if (result) {
-        const user = result.user;
-
-        // Get a fresh ID token
-        const token = await user.getIdToken(true);
-        console.log("🔥 ID TOKEN:", token);
-
-        // Check if user exists in Firestore
-        const userDoc = await getDoc(doc(db, "users", user.uid));
-        if (!userDoc.exists()) {
-          await setDoc(doc(db, "users", user.uid), {
-            displayName: user.displayName || user.email.split("@")[0],
-            email: user.email,
-            photoURL: user.photoURL,
-            bio: "",
-            joinDate: serverTimestamp(),
-            settings: { theme: "dark" },
-          });
-
-          // Initialize user metrics
-          await setDoc(doc(db, "User-Metrics-Activity", user.uid), {
-            totalSessions: 0,
-            linesOfCode: 0,
-            hoursSpent: 0,
-            sessionHistory: [],
-          });
-        }
-
-        setSuccess("Login successful!");
-        setIsLoading(false);
-        return user;
-      }
+      setSuccess("Login successful!");
+      setIsLoading(false);
+      return result.user;
     } catch (err) {
       console.error("Google auth error:", err.code, err.message);
 
       // Handle specific Google errors
       if (err.code === "auth/account-exists-with-different-credential") {
         setError(
-          "This email is already linked to Google. Please sign in with Google.",
+          "This email is already linked to another sign-in method. Please use that one.",
         );
       } else if (err.code === "auth/popup-closed-by-user") {
         setError("Sign-in was cancelled. Please try again.");
+      } else if (err.code === "auth/popup-blocked") {
+        setError("Popup blocked. Please allow popups for this site.");
       } else if (err.code === "auth/unauthorized-domain") {
         setError(
           "This domain is not authorized for OAuth operations. Check Firebase console settings.",
@@ -271,32 +260,8 @@ export const AuthProvider = ({ children }) => {
       });
 
       const result = await signInWithPopup(auth, githubProvider);
+      await ensureUserProfile(result.user);
 
-      // Check if this is a new user
-      const userDoc = await getDoc(doc(db, "users", result.user.uid));
-
-      if (!userDoc.exists()) {
-        // Create user document in Fire store for new users
-        await setDoc(doc(db, "users", result.user.uid), {
-          displayName:
-            result.user.displayName || result.user.email.split("@")[0],
-          email: result.user.email,
-          photoURL: result.user.photoURL,
-          bio: "",
-          joinDate: serverTimestamp(),
-          settings: {
-            theme: "dark",
-          },
-        });
-
-        // Create initial user metrics document
-        await setDoc(doc(db, "User-Metrics-Activity", result.user.uid), {
-          totalSessions: 0,
-          linesOfCode: 0,
-          hoursSpent: 0,
-          sessionHistory: [],
-        });
-      }
       setSuccess("Login successful!");
       setIsLoading(false);
       return result.user;
@@ -354,10 +319,12 @@ export const AuthProvider = ({ children }) => {
   };
 
   // Clear messages function
-  const clearMessages = () => {
+  // useCallback keeps the same function between renders, so components can
+  // list it as an effect dependency without re-running the effect each time.
+  const clearMessages = useCallback(() => {
     setError("");
     setSuccess("");
-  };
+  }, []);
 
   const value = {
     currentUser,

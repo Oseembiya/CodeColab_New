@@ -238,7 +238,9 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--line-color);
   padding: var(--spacing-lg);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
 }
 
 .session-card:hover {
@@ -355,31 +357,7 @@
   opacity: 0;
 }
 
-/* Loading and Empty States */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-xl);
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid rgba(var(--secondary-rgb), 0.1);
-  border-radius: 50%;
-  border-top-color: var(--secondary-color);
-  animation: spin 1s ease-in-out infinite;
-  margin-bottom: var(--spacing-md);
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
+/* Empty state */
 .no-sessions {
   text-align: center;
   padding: var(--spacing-xl);
@@ -480,33 +458,8 @@
     padding: var(--spacing-md) var(--spacing-sm);
   }
 
-  .sessions-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-sm);
-  }
-
-  .search-bar {
-    width: 100%;
-  }
-
-  .create-session-btn {
-    width: 100%;
-    justify-content: center;
-  }
-
   .sessions-grid {
     grid-template-columns: 1fr;
-  }
-
-  .filter-controls {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .filter-group {
-    width: 100%;
-    margin-bottom: var(--spacing-sm);
   }
 
   .modal-content {
@@ -514,31 +467,11 @@
     max-width: 95%;
     padding: var(--spacing-md);
   }
-
-  .session-card-footer {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-sm);
-  }
-
-  .session-card-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 
 @media (max-width: 576px) {
   .session-card {
     padding: var(--spacing-sm);
-  }
-
-  .session-card-header h3 {
-    font-size: 1.1rem;
-  }
-
-  .tab-controls button {
-    padding: var(--spacing-xs) var(--spacing-sm);
-    font-size: var(--text-sm);
   }
 }
 

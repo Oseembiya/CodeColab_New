@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { useAuth } from "../contexts/AuthContext";
-import { useSocket } from "../contexts/SocketContext";
+import { useAuth } from "../contexts/Auth";
+import { useSocket } from "../contexts/Socket";
 import {
   FaCrown,
-  FaMicrophone,
   FaMicrophoneSlash,
-  FaVideo,
   FaVideoSlash,
   FaSync,
 } from "react-icons/fa";
@@ -55,7 +53,7 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
   // Periodically request updated participants list to ensure synchronization
   useEffect(() => {
     const sessionId = getSessionId();
-    if (!sessionId || sessionId === "new") return;
+    if (!sessionId) return;
 
     // Request users list initially
     if (socket && connected) {
@@ -75,7 +73,7 @@ const ParticipantsList = ({ participants = [], currentUserId }) => {
   // Handle manual refresh of participant list
   const handleRefreshParticipants = () => {
     const sessionId = getSessionId();
-    if (!sessionId || sessionId === "new") return;
+    if (!sessionId) return;
 
     if (socket && connected) {
       setRefreshing(true);
